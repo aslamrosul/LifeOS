@@ -1,0 +1,53 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+.coverage
+htmlcov/
+
+# ---- Node / frontend ----
+node_modules/
+dist/
+build/
+.npm/
+.cache/
+
+# ---- Secrets & local config (WAJIB) ----
+.env
+.env.*
+!.env.example
+secrets.json
+config.json
+*.pem
+id_rsa*
+*.key
+
+# ---- Data / state runtime ----
+*.db
+*.sqlite
+*.sqlite3
+logs/
+*.log
+.state/
+state/
+.lifeos/
+*.tmp
+
+# ---- OS / editor ----
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---- Temuan spesifik proyek LifeOS ----
+# Artefak task otomasi BotFather (berisi app_ref / window_refs sesi lokal,
+# bukan token — tetap jangan di-commit)
+botfather-task.json

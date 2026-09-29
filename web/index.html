@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LifeOS — Sistem Operasi Pribadi</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%235b8cff'/><text x='16' y='23' font-size='19' font-family='sans-serif' font-weight='bold' fill='white' text-anchor='middle'>L</text></svg>">
+</head>
+<body>
+<div class="app">
+
+  <div class="brand">
+    <div class="logo">L</div>
+    <div>
+      <div class="name">LifeOS</div>
+      <div class="ver" id="version">memuat…</div>
+    </div>
+  </div>
+
+  <div class="topbar">
+    <span class="clock" id="clock">—</span>
+    <div class="spacer"></div>
+    <span class="pill" id="scan-pill"><span class="dot"></span><span id="scan-text">siap</span></span>
+    <button class="btn sm" id="btn-scan" title="Pindai ulang agent, repo, dan vault">Pindai ulang</button>
+  </div>
+
+  <nav class="nav" id="nav">
+    <button data-panel="today"     class="active"><span class="ico">◈</span>Hari Ini</button>
+    <button data-panel="agents"><span class="ico">◉</span>Agent AI <span class="count" id="c-agents">–</span></button>
+    <button data-panel="sessions"><span class="ico">◐</span>Sesi <span class="count" id="c-sessions">–</span></button>
+    <button data-panel="repos"><span class="ico">▤</span>Repo <span class="count" id="c-repos">–</span></button>
+    <button data-panel="logbook"><span class="ico">▣</span>Logbook</button>
+    <button data-panel="tasks"><span class="ico">✓</span>Tugas <span class="count" id="c-tasks">–</span></button>
+    <button data-panel="insights"><span class="ico">✦</span>Insight <span class="count" id="c-insights">–</span></button>
+    <button data-panel="activity"><span class="ico">◷</span>Aktivitas <span class="count" id="c-focus">–</span></button>
+    <button data-panel="capture"><span class="ico">+</span>Catat</button>
+    <button data-panel="system"><span class="ico">◈</span>Sistem</button>
+  </nav>
+
+  <main class="main">
+
+    <!-- ============================ HARI INI ============================ -->
+    <section class="panel active" id="panel-today">
+      <div class="page-head">
+        <h1>Hari Ini</h1>
+        <p>Ringkasan lintas semua agent AI, repo, tugas, dan catatan Anda.</p>
+      </div>
+
+      <div class="grid cols-4" id="today-stats" style="margin-bottom:14px"></div>
+
+      <div class="grid cols-2">
+        <div class="card">
+          <h3>Aktivitas 14 hari</h3>
+          <div class="chart" id="chart"></div>
+          <div class="chart-labels" id="chart-labels"></div>
+          <div class="legend">
+            <span><i style="background:var(--accent)"></i>Sesi</span>
+            <span><i style="background:var(--ok)"></i>Commit</span>
+            <span><i style="background:var(--warn)"></i>Insight</span>
+            <span><i style="background:var(--info)"></i>Tugas</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Rekap harian</h3>
+          <div class="digest" id="digest">Memuat…</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:12px">
+        <h3>Sesi terbaru</h3>
+        <div class="table-wrap"><table id="tbl-sessions-recent"></table></div>
+      </div>
+    </section>
+
+    <!-- ============================= AGENT ============================= -->
+    <section class="panel" id="panel-agents">
+      <div class="page-head">
+        <h1>Agent AI</h1>
+        <p>Semua agent, IDE, dan runtime AI yang terdeteksi di laptop ini — dipindai di C: dan D:.</p>
+      </div>
+      <div class="grid cols-3" id="agent-cards" style="margin-bottom:14px"></div>
+      <div class="card pad-0">
+        <div class="table-wrap"><table id="tbl-agents"></table></div>
+      </div>
+    </section>
+
+    <!-- ============================= SESI ============================== -->
+    <section class="panel" id="panel-sessions">
+      <div class="page-head">
+        <h1>Sesi</h1>
+        <p>Riwayat percakapan dari setiap agent, dibaca langsung dari database masing-masing.</p>
+      </div>
+      <div class="row" style="margin-bottom:12px">
+        <input class="input grow" id="session-filter" placeholder="Saring judul atau direktori…">
+      </div>
+      <div class="card pad-0">
+        <div class="table-wrap"><table id="tbl-sessions"></table></div>
+      </div>
+    </section>
+
+    <!-- ============================= REPO ============================== -->
+    <section class="panel" id="panel-repos">
+      <div class="page-head">
+        <h1>Repository</h1>
+        <p>Semua repo git di mesin, diurutkan dari commit terakhir.</p>
+      </div>
+      <div class="grid cols-3" id="repo-stats" style="margin-bottom:14px"></div>
+      <div class="row" style="margin-bottom:12px">
+        <input class="input grow" id="repo-filter" placeholder="Saring nama repo…">
+      </div>
+      <div class="card pad-0">
+        <div class="table-wrap"><table id="tbl-repos"></table></div>
+      </div>
+    </section>
+
+    <!-- ============================ LOGBOOK ============================ -->
+    <section class="panel" id="panel-logbook">
+      <div class="page-head">
+        <h1>Logbook Magang</h1>
+        <p>Siklus bulanan: isi, cetak PDF, minta tanda tangan, follow-up.</p>
+      </div>
+      <div class="grid cols-2">
+        <div class="card" id="logbook-status"></div>
+        <div class="card">
+          <h3>Buat PDF bulan ini</h3>
+          <div class="stack">
+            <input class="input" id="lb-nama" placeholder="Nama lengkap">
+            <input class="input" id="lb-nim" placeholder="NIM">
+            <input class="input" id="lb-pembimbing" placeholder="Nama pembimbing">
+            <div class="row">
+              <button class="btn primary" id="btn-pdf">Buat PDF</button>
+              <button class="btn" id="btn-open-pdf" disabled>Buka</button>
+              <span class="small faint" id="pdf-status"></span>
+            </div>
+            <hr style="border:0;border-top:1px solid var(--line);margin:4px 0">
+            <button class="btn" id="btn-plan">Pasang seluruh jadwal pengingat bulan ini</button>
+            <p class="small faint" style="margin:0">
+              Membuat rantai: isi (H-10), print (H-2), kirim + minta TTD (H+0), lalu follow-up H+1, H+3, H+7.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:12px">
+        <h3>Template WhatsApp</h3>
+        <div class="row wrap" id="wa-buttons" style="margin-bottom:10px"></div>
+        <div class="row" style="margin-bottom:10px">
+          <input class="input" id="wa-nama" placeholder="Nama lengkap" style="max-width:200px">
+          <input class="input" id="wa-nim" placeholder="NIM" style="max-width:160px">
+          <input class="input grow" id="wa-pembimbing" placeholder="Nama pembimbing">
+        </div>
+        <div class="wa-box" id="wa-text">Pilih salah satu templat di atas.</div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn" id="btn-copy-wa">Salin teks</button>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:12px">
+        <h3>Pengingat logbook</h3>
+        <div class="table-wrap"><table id="tbl-logbook-tasks"></table></div>
+      </div>
+    </section>
+
+    <!-- ============================= TUGAS ============================= -->
+    <section class="panel" id="panel-tasks">
+      <div class="page-head">
+        <h1>Tugas &amp; Pengingat</h1>
+        <p>Tulis dalam bahasa Indonesia — LifeOS entienden tanggal, jam, dan pengulangan.</p>
+      </div>
+      <div class="card" style="margin-bottom:12px">
+        <h3>Tambah baru</h3>
+        <div class="row wrap">
+          <input class="input grow" id="task-title" placeholder="Contoh: Print logbook besok pagi jam 9">
+          <button class="btn primary" id="btn-add-task">Tambah</button>
+        </div>
+        <p class="small faint" style="margin:8px 0 0">
+          Dipahami: <code>besok</code>, <code>lusa</code>, <code>pagi/siang/sore/malam</code>,
+          <code>jam 14:30</code>, <code>setiap tanggal 25</code>, <code>setiap 3 hari</code>,
+          <code>tiap minggu Senin</code>, <code>2026-10-01 20:00</code>.
+        </p>
+      </div>
+      <div class="card pad-0">
+        <div class="table-wrap"><table id="tbl-tasks"></table></div>
+      </div>
+    </section>
+
+    <!-- ============================ INSIGHT ============================ -->
+    <section class="panel" id="panel-insights">
+      <div class="page-head">
+        <h1>Insight</h1>
+        <p>Ide, link, dan catatan yang Anda simpan — semuanya masuk ke Obsidian.</p>
+      </div>
+      <div class="grid cols-3" id="insight-stats" style="margin-bottom:14px"></div>
+      <div class="grid cols-2" style="margin-bottom:12px">
+        <div class="card"><h3>Tag terbanyak</h3><div id="tag-bars"></div></div>
+        <div class="card"><h3>Sumber</h3><div id="platform-bars"></div></div>
+      </div>
+      <div class="card pad-0">
+        <div class="table-wrap"><table id="tbl-insights"></table></div>
+      </div>
+    </section>
+
+    <!-- ============================ CATAT ============================== -->
+    <section class="panel" id="panel-capture">
+      <div class="page-head">
+        <h1>Catat</h1>
+        <p>Tekan <kbd>Ctrl</kbd>+<kbd>Enter</kbd> untuk menyimpan. Vault: <span class="mono" id="vault-path">—</span></p>
+      </div>
+      <div class="grid cols-2">
+        <div class="card">
+          <h3>Insight baru</h3>
+          <textarea class="input" id="cap-text" placeholder="Tulis idenya, atau tempel link YouTube / X di sini…"></textarea>
+          <div class="row wrap" style="margin-top:8px">
+            <input class="input" id="cap-title" placeholder="Judul (opsional)" style="max-width:240px">
+            <input class="input" id="cap-tags" placeholder="tag, tag2" style="max-width:200px">
+            <button class="btn primary" id="btn-capture">Simpan insight</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Cari catatan</h3>
+          <input class="input" id="search-box" placeholder="Ketik untuk mencari di seluruh vault…">
+          <div id="search-results" style="margin-top:10px"></div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <h3>Folder vault</h3>
+        <div class="grid cols-4" id="vault-folders"></div>
+      </div>
+    </section>
+
+    <!-- ============================ AKTIVITAS =========================== -->
+    <section class="panel" id="panel-activity">
+      <div class="page-head">
+        <h1>Aktivitas</h1>
+        <p>Log task yang sedang dikerjakan di laptop — jendela aktif disampel tiap
+           beberapa detik. Tanpa screenshot, tanpa keystroke; judul jendela dipotong
+           dan di-scrub sebelum disimpan.</p>
+      </div>
+      <div class="grid cols-4" id="focus-stats" style="margin-bottom:14px"></div>
+      <div class="grid cols-2">
+        <div class="card">
+          <h3>Ringkasan hari ini — per aplikasi</h3>
+          <div class="table-wrap"><table id="tbl-focus-app"></table></div>
+        </div>
+        <div class="card">
+          <h3>Ringkasan hari ini — per task</h3>
+          <div class="table-wrap"><table id="tbl-focus-task"></table></div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <h3>Log terbaru</h3>
+        <div class="table-wrap"><table id="tbl-focus-log"></table></div>
+      </div>
+    </section>
+
+    <!-- ============================ SISTEM ============================= -->
+    <section class="panel" id="panel-system">
+      <div class="page-head">
+        <h1>Sistem</h1>
+        <p>Kapasitas disk, konfigurasi Telegram, dan health check.</p>
+      </div>
+      <div class="grid cols-2">
+        <div class="card">
+          <h3>Kapasitas disk</h3>
+          <div id="drive-list"></div>
+        </div>
+        <div class="card">
+          <h3>Telegram</h3>
+          <div id="telegram-box"></div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <h3>Konfigurasi</h3>
+        <div id="config-box" class="mono small faint">Memuat…</div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<div id="toasts"></div>
+<script src="/app.js"></script>
+</body>
+</html>

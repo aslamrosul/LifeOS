@@ -1,0 +1,651 @@
+"""
+server.py — the local HTTP API and static host for the LifeOS dashboard.
+
+Stdlib ``http.server`` in a thread. Design decisions that matter on a laptop
+with 15 GB of RAM and a spinning disk:
+
+  * **Threading, not async.** The work is I/O on local SQLite plus short git
+    calls. Threads are simpler and a peak of a few connections costs nothing.
+  * **A tiny router** instead of a framework. The API surface is about twenty
+    routes; a dependency would cost more than it saves.
+  * **Every handler is time-bounded.** Nothing in a request may trigger a full
+    scan; scans run in the background and the client polls ``/api/scan``.
+  * **Loopback only.** Binds to 127.0.0.1 and refuses requests whose Host
+    header is not local, so a page on the open internet cannot reach it through
+    a DNS-rebinding trick.
+"""
+
+from __future__ import annotations
+
+import json
+import mimetypes
+import re
+import threading
+import time
+import traceback
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Callable
+
+from core.config import config
+from core.db import get_db
+from core.log import get_logger
+from core.vault import get_vault, wib
+
+log = get_logger("lifeos.server")
+
+WEB_ROOT = Path(__file__).resolve().parent.parent / "web"
+
+Handler = Callable[["ApiRequest"], Any]
+
+
+class ApiRequest:
+    """Parsed request handed to each route."""
+
+    def __init__(self, handler: "LifeOSHandler", method: str, path: str, query: dict, body: dict):
+        self.handler = handler
+        self.method = method
+        self.path = path
+        self.query = query
+        self.body = body
+        self._vault = get_vault()
+
+    # Convenience accessors used by routes.
+    def q(self, key: str, default: Any = None) -> Any:
+        value = self.query.get(key)
+        return default if value in (None, "") else value
+
+    def q_int(self, key: str, default: int) -> int:
+        try:
+            return int(self.q(key, default))
+        except (TypeError, ValueError):
+            return default
+
+    def b(self, key: str, default: Any = None) -> Any:
+        value = self.body.get(key)
+        return default if value in (None, "") else value
+
+    @property
+    def vault(self):
+        return self._vault
+
+
+# --------------------------------------------------------------------------- #
+# Routes
+# --------------------------------------------------------------------------- #
+ROUTES: dict[tuple[str, str], Handler] = {}
+
+
+def route(method: str, pattern: str):
+    """Register a handler. ``{name}`` segments become keyword arguments."""
+
+    regex = re.sub(r"\{(\w+)\}", r"(?P<\1>[^/]+)", pattern)
+
+    def decorator(func: Handler) -> Handler:
+        ROUTES[(method, re.compile(f"^{regex}$"))] = func
+        return func
+
+    return decorator
+
+
+# ------------------------------ overview ----------------------------------- #
+@route("GET", "/api/status")
+def _status(req: ApiRequest) -> dict:
+    from agents.detect import detect_drives
+    from modules.digest import today_stats
+    from modules.insights import streak
+
+    db = get_db()
+    stats = today_stats()
+    agents = db.list_agents()
+    installed = [a for a in agents if a.get("installed")]
+    repos = db.list_repos(limit=500)
+
+    return {
+        "app": config.get("app"),
+        "now": wib().isoformat(),
+        "vault": {
+            "root": str(req.vault.root),
+            "exists": req.vault.exists,
+            "counts": db.note_counts(),
+        },
+        "agents": {
+            "total": len(agents),
+            "installed": len(installed),
+            "missing": len(agents) - len(installed),
+            "by_kind": _tally(a.get("kind", "?") for a in installed),
+            "by_family": _tally(a.get("family", "?") for a in installed),
+        },
+        "repos": {
+            "total": len(repos),
+            "dirty": len([r for r in repos if r.get("dirty_files")]),
+        },
+        "sessions": {
+            "indexed": len(db.recent_sessions(limit=100000)),
+            "today": stats["sessions_today"],
+            "agents_active": stats["agents_active"],
+        },
+        "tasks": {
+            "open": stats["tasks_open"],
+            "overdue": stats["tasks_overdue"],
+            "done_today": stats["tasks_done"],
+        },
+        "insights": {"today": stats["insights_today"], "streak": streak()},
+        "logbook": stats["logbook"],
+        "drives": detect_drives(),
+        "telegram": _telegram_status(),
+        "last_sync": db.kv_get("last_sync"),
+    }
+
+
+def _telegram_status() -> dict:
+    from notify.telegram import get_bot
+
+    bot = get_bot()
+    return {
+        "configured": bot.configured,
+        "chat_id": bot.chat_id or None,
+        "has_token": bool(bot.token),
+        "instructions": "" if bot.configured else bot.setup_instructions(),
+    }
+
+
+def _tally(values) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for value in values:
+        key = str(value or "?")
+        out[key] = out.get(key, 0) + 1
+    return dict(sorted(out.items(), key=lambda kv: -kv[1]))
+
+
+# --------------------------------- agents ----------------------------------- #
+@route("GET", "/api/agents")
+def _agents(req: ApiRequest) -> dict:
+    from agents.registry import FAMILY_META
+
+    records = get_db().list_agents()
+    include_missing = str(req.q("include", "1")).lower() in ("1", "true", "yes")
+    if not include_missing:
+        records = [r for r in records if r.get("installed")]
+
+    for rec in records:
+        meta = FAMILY_META.get(rec.get("family", ""), FAMILY_META["misc"])
+        rec["family_label"] = meta["label"]
+        rec["accent"] = meta["accent"]
+        rec["blurb"] = meta["blurb"]
+    return {"agents": records, "count": len(records)}
+
+
+@route("GET", "/api/agents/{agent_id}/sessions")
+def _agent_sessions(req: ApiRequest, agent_id: str) -> dict:
+    from agents import sessions as session_reader
+
+    limit = req.q_int("limit", 40)
+    records = session_reader.read_agent_sessions(agent_id, limit)
+    return {
+        "agent_id": agent_id,
+        "sessions": [r.to_row() for r in records],
+        "count": len(records),
+        "source": "live",
+    }
+
+
+@route("GET", "/api/sessions")
+def _sessions(req: ApiRequest) -> dict:
+    limit = req.q_int("limit", 40)
+    agent_id = req.q("agent")
+    return {
+        "sessions": get_db().recent_sessions(limit=limit, agent_id=agent_id),
+        "count": limit,
+    }
+
+
+# ---------------------------------- repos ----------------------------------- #
+@route("GET", "/api/repos")
+def _repos(req: ApiRequest) -> dict:
+    from modules.repos import summary
+
+    limit = req.q_int("limit", 200)
+    records = get_db().list_repos(limit=limit)
+    return {"repos": records, "summary": summary(records)}
+
+
+@route("GET", "/api/repos/{name}/log")
+def _repo_log(req: ApiRequest, name: str) -> dict:
+    from modules.repos import git
+
+    rows = get_db().list_repos(limit=500)
+    match = next((r for r in rows if r["name"] == name), None)
+    if not match:
+        return {"error": f"repo '{name}' tidak ditemukan", "commits": []}
+    code, out = git(
+        ["log", "-15", "--format=%h%x1f%at%x1f%an%x1f%s"], Path(match["path"])
+    )
+    commits = []
+    if code == 0:
+        for line in out.splitlines():
+            parts = line.split("\x1f")
+            if len(parts) >= 4:
+                commits.append(
+                    {
+                        "sha": parts[0],
+                        "at": float(parts[1]) if parts[1].replace(".", "", 1).isdigit() else None,
+                        "author": parts[2],
+                        "subject": parts[3],
+                    }
+                )
+    return {"repo": match, "commits": commits}
+
+
+# ---------------------------------- notes ----------------------------------- #
+@route("GET", "/api/notes")
+def _notes(req: ApiRequest) -> dict:
+    folder = req.q("folder")
+    limit = req.q_int("limit", 100)
+    return {"notes": get_db().list_notes(folder, limit), "counts": get_db().note_counts()}
+
+
+@route("GET", "/api/note")
+def _note(req: ApiRequest) -> dict:
+    path = req.q("path", "")
+    target = req.vault.root / path
+    if not target.is_file() or not str(target.resolve()).startswith(
+        str(req.vault.root.resolve())
+    ):
+        return {"error": "catatan tidak ditemukan"}
+    meta, body = req.vault.read(target)
+    return {"path": path, "meta": meta, "body": body}
+
+
+@route("GET", "/api/search")
+def _search(req: ApiRequest) -> dict:
+    term = str(req.q("q", "")).strip()
+    if not term:
+        return {"results": []}
+    return {"term": term, "results": req.vault.search(term, req.q_int("limit", 40))}
+
+
+@route("GET", "/api/insights")
+def _insights(req: ApiRequest) -> dict:
+    from modules.insights import counts_by_tag, list_insights, platform_split, streak
+
+    return {
+        "insights": list_insights(req.q_int("limit", 50), req.q("tag")),
+        "tags": counts_by_tag(),
+        "platforms": platform_split(),
+        "streak": streak(),
+    }
+
+
+@route("POST", "/api/insight")
+def _create_insight(req: ApiRequest) -> dict:
+    from modules import insights
+
+    text = str(req.b("text", "")).strip()
+    if not text:
+        return {"error": "teks insight kosong", "_http": 400}
+    return insights.capture(
+        text,
+        title=str(req.b("title", "")),
+        url=str(req.b("url", "")),
+        source=str(req.b("source", "dashboard")),
+        tags=req.b("tags", []) or [],
+        project=str(req.b("project", "umum")),
+        body=str(req.b("body", "")),
+    )
+
+
+# ---------------------------------- tasks ----------------------------------- #
+@route("GET", "/api/tasks")
+def _tasks(req: ApiRequest) -> dict:
+    from modules.tasks import overdue, upcoming
+
+    status = str(req.q("status", "open"))
+    rows = get_db().list_tasks(status=status, limit=req.q_int("limit", 100), include_done=True)
+    return {
+        "tasks": rows,
+        "overdue": [t["task_uid"] for t in overdue()],
+        "upcoming": [t["task_uid"] for t in upcoming(req.q_int("days", 7))],
+    }
+
+
+@route("POST", "/api/task")
+def _create_task(req: ApiRequest) -> dict:
+    from modules.tasks import add
+
+    title = str(req.b("title", "")).strip()
+    if not title:
+        return {"error": "judul tugas kosong", "_http": 400}
+    record = add(
+        title,
+        notes=str(req.b("notes", "")),
+        when=str(req.b("when", "")),
+        due_at=req.b("due_at"),
+        rrule=str(req.b("rrule", "")),
+        kind=str(req.b("kind", "task")),
+        priority=int(req.b("priority", 2) or 2),
+        tags=req.b("tags", []) or [],
+        project=str(req.b("project", "")),
+        source="dashboard",
+    )
+    return {"task": record}
+
+
+@route("POST", "/api/task/{task_uid}/done")
+def _done_task(req: ApiRequest, task_uid: str) -> dict:
+    from modules.tasks import complete
+
+    record = complete(task_uid)
+    if not record:
+        return {"error": "tugas tidak ditemukan", "_http": 404}
+    return {"task": record}
+
+
+@route("POST", "/api/task/{task_uid}/drop")
+def _drop_task(req: ApiRequest, task_uid: str) -> dict:
+    from modules.tasks import drop
+
+    return {"ok": drop(task_uid)}
+
+
+# --------------------------------- logbook ---------------------------------- #
+@route("GET", "/api/logbook")
+def _logbook(req: ApiRequest) -> dict:
+    from modules.logbook import status
+
+    now = wib()
+    return {
+        "status": status(req.q_int("year", now.year) or now.year, req.q_int("month", now.month) or now.month),
+        "tasks": [t for t in get_db().list_tasks("open", limit=200) if t.get("project") == "logbook"],
+    }
+
+
+@route("GET", "/api/logbook/wa")
+def _logbook_wa(req: ApiRequest) -> dict:
+    from modules.logbook import WA_TEMPLATES, wa_message
+
+    kind = str(req.q("kind", "minta_ttd"))
+    now = wib()
+    try:
+        message = wa_message(
+            kind,
+            nama=str(req.q("nama", "")),
+            nim=str(req.q("nim", "")),
+            pembimbing=str(req.q("pembimbing", "")),
+            year=req.q_int("year", now.year),
+            month=req.q_int("month", now.month),
+            topik=str(req.q("topik", "magang")),
+            durasi=str(req.q("durasi", "20")),
+        )
+    except KeyError:
+        return {"error": f"templat '{kind}' tidak dikenal", "_http": 404}
+    return {"kind": kind, "message": message, "templates": sorted(WA_TEMPLATES)}
+
+
+@route("POST", "/api/logbook/pdf")
+def _logbook_pdf(req: ApiRequest) -> dict:
+    from modules.logbook import pdf
+
+    now = wib()
+    return pdf(
+        req.q_int("year", now.year) or now.year,
+        req.q_int("month", now.month) or now.month,
+        nama=str(req.b("nama", "")),
+        nim=str(req.b("nim", "")),
+        pembimbing=str(req.b("pembimbing", "")),
+    )
+
+
+@route("POST", "/api/logbook/plan")
+def _logbook_plan(req: ApiRequest) -> dict:
+    from modules.logbook import build_plan
+
+    now = wib()
+    created = build_plan(
+        req.q_int("year", now.year) or now.year, req.q_int("month", now.month) or now.month
+    )
+    return {"created": len(created), "tasks": created}
+
+
+# --------------------------------- activity --------------------------------- #
+@route("GET", "/api/activity")
+def _activity(req: ApiRequest) -> dict:
+    from modules.digest import activity_by_day, build_digest
+
+    return {
+        "days": activity_by_day(req.q_int("days", 14)),
+        "recent": get_db().list_activity(limit=req.q_int("limit", 40), kind=req.q("kind")),
+        "digest": build_digest(as_text=True),
+    }
+
+
+@route("GET", "/api/focus")
+def _focus(req: ApiRequest) -> dict:
+    """Pencatat aktivitas: segmen jendela aktif (task yang dikerjakan)."""
+    from modules.focus import overview
+
+    return overview(
+        days=max(1, req.q_int("days", 1)),
+        limit=max(1, req.q_int("limit", 60)),
+    )
+
+
+@route("GET", "/api/drives")
+def _drives(req: ApiRequest) -> dict:
+    from agents.detect import detect_drives
+
+    return {"drives": detect_drives()}
+
+
+# ----------------------------------- scan ----------------------------------- #
+@route("GET", "/api/scan")
+def _scan_state(req: ApiRequest) -> dict:
+    from core.sync import state
+
+    return state.snapshot()
+
+
+@route("POST", "/api/scan")
+def _scan_run(req: ApiRequest) -> dict:
+    from core.sync import sync_async
+
+    stages = req.b("stages", ["agents", "repos", "vault"]) or ["agents", "repos", "vault"]
+    started = sync_async(stages, deep=bool(req.b("deep", False)))
+    return {"started": started, "reason": None if started else "scan sudah berjalan"}
+
+
+# --------------------------------- telegram --------------------------------- #
+@route("POST", "/api/telegram/test")
+def _telegram_test(req: ApiRequest) -> dict:
+    from notify.telegram import get_bot
+
+    bot = get_bot()
+    if not bot.configured:
+        return {"ok": False, "instructions": bot.setup_instructions()}
+    sent = bot.notify(
+        "Tes notifikasi LifeOS. Kalau pesan ini sampai,\notifikasi Telegram sudah berfungsi.",
+        title="LifeOS · Tes",
+    )
+    return {"ok": sent, "configured": True}
+
+
+@route("GET", "/api/config")
+def _get_config(req: ApiRequest) -> dict:
+    from notify.telegram import get_bot
+
+    data = config.as_dict()
+    # Never expose a token, even a redacted one.
+    data.pop("notify", None)
+    return {"config": data, "telegram": _telegram_status()}
+
+
+@route("POST", "/api/config")
+def _set_config(req: ApiRequest) -> dict:
+    updates = req.body.get("config") or {}
+    if not isinstance(updates, dict):
+        return {"error": "config harus object", "_http": 400}
+    for dotted, value in updates.items():
+        config.set(str(dotted), value)
+    config.save()
+    return {"ok": True, "saved": list(updates)}
+
+
+# --------------------------------- handler ---------------------------------- #
+ALLOWED_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1"}
+
+
+class LifeOSHandler(BaseHTTPRequestHandler):
+    server_version = "LifeOS"
+    protocol_version = "HTTP/1.1"
+
+    # -- plumbing -------------------------------------------------------- #
+    def log_message(self, fmt: str, *args) -> None:  # noqa: N802
+        log.debug("%s %s", self.address_string(), fmt % args)
+
+    def _host_allowed(self) -> bool:
+        host = (self.headers.get("Host") or "").strip()
+        if not host:
+            return True
+        name = host.rsplit(":", 1)[0] if ":" in host else host
+        name = name.strip("[]")
+        return name.lower() in ALLOWED_HOSTS
+
+    def _send(self, status: int, body: bytes, content_type: str,
+              extra: dict[str, str] | None = None) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
+        for key, value in (extra or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _json(self, payload: Any, status: int = 200) -> None:
+        body = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+        self._send(status, body, "application/json; charset=utf-8")
+
+    # -- static ---------------------------------------------------------- #
+    def _serve_static(self, path: str) -> None:
+        rel = path.lstrip("/") or "index.html"
+        target = (WEB_ROOT / rel).resolve()
+        try:
+            target.relative_to(WEB_ROOT.resolve())
+        except ValueError:
+            self._json({"error": "path traversal ditolak"}, 400)
+            return
+        if not target.is_file():
+            target = WEB_ROOT / "index.html"
+            if not target.is_file():
+                self._json({"error": "UI belum terpasang", "web_root": str(WEB_ROOT)}, 404)
+                return
+
+        ctype, _ = mimetypes.guess_type(str(target))
+        if target.suffix == ".js":
+            ctype = "text/javascript; charset=utf-8"
+        elif target.suffix == ".css":
+            ctype = "text/css; charset=utf-8"
+        elif target.suffix == ".html":
+            ctype = "text/html; charset=utf-8"
+        self._send(200, target.read_bytes(), ctype or "application/octet-stream")
+
+    # -- dispatch -------------------------------------------------------- #
+    def _dispatch(self, method: str) -> None:
+        if not self._host_allowed():
+            self._json({"error": "host tidak diizinkan"}, 403)
+            return
+
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path.rstrip("/") or "/"
+        query = {k: v[0] for k, v in urllib.parse.parse_qs(parsed.query).items()}
+
+        if not path.startswith("/api/"):
+            self._serve_static(path)
+            return
+
+        body: dict = {}
+        length = int(self.headers.get("Content-Length") or 0)
+        if length:
+            if length > 2 * 1024 * 1024:
+                self._json({"error": "body terlalu besar"}, 413)
+                return
+            try:
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+            except (ValueError, UnicodeDecodeError):
+                self._json({"error": "body bukan JSON valid"}, 400)
+                return
+            if not isinstance(body, dict):
+                self._json({"error": "body harus object"}, 400)
+                return
+
+        for (route_method, pattern), handler in ROUTES.items():
+            if route_method != method:
+                continue
+            match = pattern.match(path)
+            if not match:
+                continue
+            request = ApiRequest(self, method, path, query, body)
+            try:
+                result = handler(request, **match.groupdict())
+            except Exception as exc:
+                log.error("route %s gagal: %s", path, exc)
+                log.debug("%s", traceback.format_exc())
+                self._json({"error": str(exc), "path": path}, 500)
+                return
+            # A route may override the HTTP code with "_http". The key is
+            # deliberately obscure: a plain "status" would collide with routes
+            # whose payload legitimately contains a "status" field.
+            if isinstance(result, dict) and "_http" in result:
+                self._json({k: v for k, v in result.items() if k != "_http"},
+                           int(result["_http"]))
+            else:
+                self._json(result)
+            return
+
+        self._json({"error": f"rute tidak ditemukan: {method} {path}"}, 404)
+
+    def do_GET(self) -> None:  # noqa: N802
+        self._dispatch("GET")
+
+    def do_POST(self) -> None:  # noqa: N802
+        self._dispatch("POST")
+
+    def do_OPTIONS(self) -> None:  # noqa: N802
+        self._send(204, b"", "text/plain")
+
+
+def serve(host: str = "", port: int = 0, open_browser: bool = False) -> ThreadingHTTPServer:
+    """Start the dashboard. Returns the running server object."""
+    host = host or str(config.get("server.host", "127.0.0.1"))
+    port = port or int(config.get("server.port", 8130))
+
+    httpd = ThreadingHTTPServer((host, port), LifeOSHandler)
+    httpd.daemon_threads = True
+    thread = threading.Thread(target=httpd.serve_forever, name="lifeos-http", daemon=True)
+    thread.start()
+    log.info("dashboard http://%s:%d", host, httpd.server_address[1])
+
+    if open_browser:
+        import webbrowser
+
+        webbrowser.open(f"http://{host}:{httpd.server_address[1]}")
+    return httpd
+
+
+if __name__ == "__main__":  # pragma: no cover
+    from core.log import setup_logging
+
+    setup_logging()
+    server = serve()
+    print(f"LifeOS dashboard → http://{server.server_address[0]}:{server.server_address[1]}")
+    print("Ctrl+C untuk berhenti.")
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        server.shutdown()

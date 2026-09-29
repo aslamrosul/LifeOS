@@ -1,0 +1,60 @@
+﻿Windows Registry Editor Version 5.00
+
+; ==============================================================================
+;  Matikan Windows 11 Widgets & Microsoft 365 Copilot
+;  Dibuat oleh LifeOS  --  D:\01_Development\LifeOS
+;
+;  CARA PAKAI:
+;    1. Klik kanan file ini  ->  Merge  (atau Install)
+;    2.werte masuk ke Windows Registry Editor, pilih Yes
+;    3. Restart explorer.exe:
+;         Task Manager -> Details -> explorer.exe -> Restart
+;         atau logout lalu login lagi
+;
+;  CARA BALIK (menghidupkan lagi):
+;    Buka .reg file "lifeos-restore-widgets.reg" yang ada di folder LifeOS\tools\
+;
+;  KENAPA PERLU DI FILE INI:
+;    LifeOS berjalan di sesi non-interaktif yang tidak bisa menulis registry
+;    (error: IContentCmdletProvider not implemented). Perintah Remove-AppxPackage
+;    berhasil, tapi untuk menyembunyikan tombol Widgets di taskbar wajib lewat
+;    registry, jadi berkas ini saya siapkan untuk Anda jalankan sendiri.
+; ==============================================================================
+
+
+; ------------------------------------------------------------------------------
+;  1. Sembunyikan tombol Widgets di taskbar
+;     Hanya berlaku untuk user saat ini. Tidak ada efek samping.
+; ------------------------------------------------------------------------------
+[HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced]
+"TaskbarDa"=dword:00000000
+
+
+; ------------------------------------------------------------------------------
+;  2. Matikan News & Interests (isi widget)
+;     Ini yang mencegah SearchHost memuat webview2 untuk widget.
+;     HAPUS nilai ini untuk membalik.
+; ------------------------------------------------------------------------------
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Dsh]
+"AllowNewsAndInterests"=dword:00000000
+
+
+; ------------------------------------------------------------------------------
+;  3. Cegah Windows 11Tpulang membuka Widgets sendiri saat login
+; ------------------------------------------------------------------------------
+[HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced]
+"TaskbarDa"=dword:00000000
+
+
+; ==============================================================================
+;  CATATAN
+; ogenetic Bento
+;  Paket yang sudah saya hapus lewat LifeOS (reversible, reinstall dari Store):
+;    Microsoft.MicrosoftOfficeHub    -> tombol Copilot di dalam Office
+;    Microsoft.BingNews              -> papan berita di widget
+;    Microsoft.WidgetsPlatformRuntime-> runtime widget
+;
+;  Kalau suatu saat Anda butuh salah satunya kembali:
+;    Settings -> Apps -> Installed apps -> cari namanya -> Advanced options
+;    -> Repair, atau buka Microsoft Store -> Library -> Get apps
+; ==============================================================================

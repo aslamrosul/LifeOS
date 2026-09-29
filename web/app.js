@@ -1,0 +1,664 @@
+/* ==========================================================================
+   LifeOS dashboard — front end
+   Vanilla ES2020, no build step, no CDN. Everything is fetched from the local
+   API on 127.0.0.1, so the whole thing works with the network cable pulled out.
+
+   Structure:
+     api()          one fetch wrapper with error toasts
+     fmt.*          formatting helpers (bytes, relative time, dates)
+     render.*       one function per panel
+     panels{}       lazy registry, so switching tabs only fetches when needed
+     boot()         wiring, clock, scan poller, keyboard shortcuts
+   ========================================================================== */
+'use strict';
+
+// ---------------------------------------------------------------- api layer
+async function api(path, options = {}) {
+  const opts = { headers: { 'Content-Type': 'application/json' }, ...options };
+  if (opts.body && typeof opts.body !== 'string') opts.body = JSON.stringify(opts.body);
+  let res;
+  try {
+    res = await fetch(path, opts);
+  } catch (err) {
+    throw new Error('Tidak bisa menghubungi LifeOS daemon: ' + err.message);
+  }
+  const text = await res.text();
+  let data;
+  try { data = text ? JSON.parse(text) : {}; } catch { data = { error: text.slice(0, 200) }; }
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+const post = (path, body) => api(path, { method: 'POST', body: body || {} });
+
+// ------------------------------------------------------------------ helpers
+const $  = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+const fmt = {
+  bytes(n) {
+    if (!n && n !== 0) return '—';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let i = 0, v = Number(n);
+    while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+    return `${i === 0 ? v : v.toFixed(1)} ${units[i]}`;
+  },
+  when(epoch) {
+    if (!epoch) return '—';
+    const diff = (Date.now() / 1000) - Number(epoch);
+    if (diff < 60) return 'baru saja';
+    if (diff < 3600) return `${Math.floor(diff / 60)} mnt lalu`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)} jam lalu`;
+    if (diff < 604800) return `${Math.floor(diff / 86400)} hr lalu`;
+    return fmt.date(epoch);
+  },
+  date(epoch) {
+    if (!epoch) return '—';
+    return new Date(Number(epoch) * 1000).toLocaleString('id-ID', {
+      day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
+    });
+  },
+  pct(n) { return `${Math.round(n)}%`; },
+  path(p, max = 46) {
+    if (!p) return '—';
+    const s = String(p);
+    return s.length > max ? '…' + s.slice(-(max - 1)) : s;
+  },
+  num(n) { return new Intl.NumberFormat('id-ID').format(n ?? 0); },
+};
+
+function toast(message, kind = '') {
+  const box = $('#toasts');
+  const el = document.createElement('div');
+  el.className = 'toast ' + kind;
+  el.innerHTML = esc(message);
+  box.appendChild(el);
+  setTimeout(() => {
+    el.style.opacity = '0';
+    el.style.transition = 'opacity .25s';
+    setTimeout(() => el.remove(), 260);
+  }, kind === 'error' ? 6500 : 3400);
+}
+
+function setPill(text, kind) {
+  const pill = $('#scan-pill');
+  $('#scan-text').textContent = text;
+  pill.className = 'pill ' + (kind || '');
+}
+
+function statCard(value, label, delta, kind) {
+  return `<div class="card"><div class="stat">
+    <div class="value ${kind || ''}">${value}</div>
+    <div class="label">${esc(label)}</div>
+    ${delta ? `<div class="delta">${esc(delta)}</div>` : ''}
+  </div></div>`;
+}
+
+function table(el, columns, rows, emptyText) {
+  if (!rows || !rows.length) {
+    el.innerHTML = `<tbody><tr><td colspan="${columns.length}"><div class="empty">${esc(emptyText)}</div></td></tr></tbody>`;
+    return;
+  }
+  const head = `<thead><tr>${columns.map((c) => `<th>${esc(c.title)}</th>`).join('')}</tr></thead>`;
+  const body = `<tbody>${rows.map((row) => `<tr>${columns.map((c) =>
+    `<td class="${c.cls || ''}">${c.render(row)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+  el.innerHTML = head + body;
+}
+
+const HEALTH = { ok: ['ok', 'siap'], degraded: ['warn', 'sebagian'], missing: ['', 'tidak ada'], error: ['danger', 'error'] };
+
+// ------------------------------------------------------------------- panels
+const panels = {};
+
+panels.today = async () => {
+  const s = await api('/api/status');
+  $('#version').textContent = `v${(s.app || {}).version || '?'} · ${s.now.slice(0, 10)}`;
+  $('#c-agents').textContent = s.agents.installed;
+  $('#c-repos').textContent = s.repos.total;
+  $('#c-tasks').textContent = s.tasks.open;
+  $('#c-insights').textContent = s.insights.today;
+
+  const disks = (s.drives || []).filter((d) => d.drive === 'C:\\' || d.drive === 'D:\\');
+  const cDrive = disks.find((d) => d.drive === 'C:\\');
+  const driveStat = cDrive
+    ? `<div class="card"><div class="stat">
+         <div class="value ${cDrive.used_pct > 90 ? 'danger' : cDrive.used_pct > 75 ? 'warn' : 'ok'}">
+           ${fmt.bytes(cDrive.free)}</div>
+         <div class="label">Sisa ruang C:</div>
+         <div class="delta">${cDrive.used_pct}% terpakai</div>
+       </div></div>`
+    : '';
+
+  $('#today-stats').innerHTML = [
+    statCard(s.agents.installed, 'Agent AI terpasang', `${s.sessions.today} sesi hari ini`),
+    statCard(s.repos.total, 'Repository git', `${s.repos.dirty} belum di-commit`),
+    statCard(s.tasks.open, 'Tugas aktif',
+      s.tasks.overdue ? `${s.tasks.overdue} lewat` : `${s.tasks.done_today} selesai hari ini`,
+      s.tasks.overdue ? 'warn' : ''),
+    driveStat || statCard('—', 'Sisa ruang C:'),
+  ].join('');
+
+  const activity = await api('/api/activity?days=14&limit=12');
+  const days = activity.days || [];
+  const peak = Math.max(1, ...days.map((d) => d.sessions + d.commits + d.insights + d.tasks));
+  $('#chart').innerHTML = days.map((d) => {
+    const h = (n) => Math.round((n / peak) * 74) + 'px';
+    return `<div class="col" title="${d.date}: ${d.sessions} sesi, ${d.commits} commit, ${d.insights} insight, ${d.tasks} tugas">
+      <div class="seg tasks"    style="height:${h(d.tasks)}"></div>
+      <div class="seg insights" style="height:${h(d.insights)}"></div>
+      <div class="seg commits"  style="height:${h(d.commits)}"></div>
+      <div class="seg sessions" style="height:${h(d.sessions)}"></div>
+    </div>`;
+  }).join('');
+  $('#chart-labels').innerHTML = days.map((d) =>
+    `<span>${d.date.slice(8)}</span>`).join('');
+  $('#digest').textContent = activity.digest || '—';
+
+  const recent = await api('/api/sessions?limit=12');
+  table($('#tbl-sessions-recent'), [
+    { title: 'Agent', render: (r) => `<span class="pill info">${esc(r.agent_id)}</span>` },
+    { title: 'Judul', render: (r) => `<div class="trunc" title="${esc(r.title)}">${esc(r.title)}</div>` },
+    { title: 'Direktori', cls: 'mono', render: (r) => fmt.path(r.cwd, 40) },
+    { title: 'Waktu', cls: 'nowrap small', render: (r) => fmt.when(r.updated_at) },
+  ], recent.sessions, 'Belum ada sesi tercatat. Tekan "Pindai ulang".');
+};
+
+panels.agents = async () => {
+  const data = await api('/api/agents?include=1');
+  const list = data.agents || [];
+  const installed = list.filter((a) => a.installed);
+  const totalSessions = list.reduce((n, a) => n + (a.sessions > 0 ? a.sessions : 0), 0);
+  const unknown = installed.filter((a) => a.auto).length;
+
+  $('#agent-cards').innerHTML = [
+    statCard(installed.length, 'Agent terpasang', `${list.length - installed.length} tidak terdeteksi`),
+    statCard(fmt.num(totalSessions), 'Sesi tercatat', 'dari semua agent'),
+    statCard(unknown, 'Ditemukan otomatis', 'tidak ada di katalog'),
+  ].join('');
+
+  table($('#tbl-agents'), [
+    { title: '', cls: '', render: (a) => `<span class="agent-dot" style="background:${esc(a.accent || '#94a3b8')}"></span>` },
+    { title: 'Nama', render: (a) => `<div class="agent-cell">
+        <div><div class="agent-name">${esc(a.name)}${a.version ? ` <span class="faint mono">v${esc(a.version)}</span>` : ''}</div>
+        <div class="agent-sub">${esc(a.blurb || a.family)}</div></div></div>` },
+    { title: 'Jenis', render: (a) => `<span class="pill">${esc(a.kind || '?')}</span>` },
+    { title: 'Status', render: (a) => {
+        if (!a.installed) return '<span class="pill">tidak terpasang</span>';
+        const [kind, label] = HEALTH[a.health] || ['', a.health];
+        return `<span class="pill ${kind}"><span class="dot"></span>${esc(label)}</span>`; } },
+    { title: 'Sesi', cls: 'num', render: (a) => a.sessions < 0 ? '<span class="faint">?</span>' : fmt.num(a.sessions) },
+    { title: 'Terakhir aktif', cls: 'nowrap small', render: (a) => fmt.when(a.last_active) },
+    { title: 'Lokasi', cls: 'mono small', render: (a) => `<span title="${esc(a.config_dir || a.data_dir)}">${esc(fmt.path(a.config_dir || a.data_dir, 34))}</span>` },
+  ], list, 'Tidak ada agent. Klik "Pindai ulang".');
+};
+
+panels.sessions = async () => {
+  const data = await api('/api/sessions?limit=300');
+  const rows = data.sessions || [];
+  const filter = ($('#session-filter').value || '').toLowerCase();
+  const filtered = filter
+    ? rows.filter((r) => `${r.title} ${r.cwd} ${r.agent_id}`.toLowerCase().includes(filter))
+    : rows;
+
+  table($('#tbl-sessions'), [
+    { title: 'Agent', render: (r) => `<span class="pill info">${esc(r.agent_id)}</span>` },
+    { title: 'Judul', render: (r) => `<div class="trunc" title="${esc(r.title)}">${esc(r.title)}</div>` },
+    { title: 'Model', cls: 'mono small', render: (r) => esc(fmt.path(r.model, 26)) },
+    { title: 'Direktori', cls: 'mono small', render: (r) => `<span title="${esc(r.cwd)}">${esc(fmt.path(r.cwd, 36))}</span>` },
+    { title: 'Waktu', cls: 'nowrap small', render: (r) => fmt.when(r.updated_at) },
+  ], filtered, 'Belum ada sesi. Jalankan "Pindai ulang".');
+  $('#c-sessions').textContent = rows.length;
+};
+
+panels.repos = async () => {
+  const data = await api('/api/repos?limit=300');
+  const rows = data.repos || [];
+  const s = data.summary || {};
+  $('#repo-stats').innerHTML = [
+    statCard(s.total || 0, 'Total repository'),
+    statCard(s.dirty || 0, 'Belum di-commit', '', s.dirty ? 'warn' : ''),
+    statCard(Object.keys(s.branches || {}).length, 'Cabang aktif'),
+  ].join('');
+
+  const filter = ($('#repo-filter').value || '').toLowerCase();
+  const filtered = filter ? rows.filter((r) => r.name.toLowerCase().includes(filter)) : rows;
+
+  table($('#tbl-repos'), [
+    { title: 'Repo', render: (r) => `<div class="trunc" title="${esc(r.path)}">
+        <b>${esc(r.name)}</b><div class="agent-sub">${esc(r.group_name || '')}</div></div>` },
+    { title: 'Cabang', render: (r) => `<span class="pill">${esc(r.branch || '?')}</span>` },
+    { title: 'Commit terakhir', render: (r) => `<div class="trunc small" title="${esc((r.meta || {}).subject || '')}">${esc((r.meta || {}).subject || '—')}</div>` },
+    { title: 'Perubahan', cls: 'num', render: (r) => r.dirty_files ? `<span class="pill warn">${r.dirty_files}</span>` : '<span class="faint">0</span>' },
+    { title: 'Waktu', cls: 'nowrap small', render: (r) => fmt.when(r.last_commit_at) },
+  ], filtered, 'Belum ada repo terdeteksi.');
+};
+
+panels.logbook = async () => {
+  const data = await api('/api/logbook');
+  const lb = data.status;
+  const pct = lb.progress_pct;
+  const kind = pct >= 80 ? 'ok' : pct >= 40 ? '' : 'warn';
+
+  $('#logbook-status').innerHTML = `
+    <h3>${esc(lb.bulan)}</h3>
+    <div class="row" style="margin-bottom:12px">
+      <span class="pill ${lb.phase === 'lewat' ? 'danger' : lb.phase === 'cetak' ? 'warn' : 'info'}">
+        <span class="dot"></span>${esc(lb.phase_label)}</span>
+      <span class="small faint">sisa ${lb.days_left} hari · batas ${esc(lb.deadline)}</span>
+    </div>
+    <div class="stat" style="margin-bottom:6px">
+      <div class="value ${kind}">${pct}%</div>
+      <div class="label">${lb.filled_days} dari ${lb.total_workdays} hari kerja terisi</div>
+    </div>
+    <div class="bar ${kind}"><i style="width:${pct}%"></i></div>
+    <p class="small faint" style="margin-top:10px">
+      ${lb.exists
+        ? `Note: <span class="mono">${esc(fmt.path(lb.note_path, 50))}</span>`
+        : 'Belum ada note logbook bulan ini. LifeOS bisa membuat PDF kosong untuk dicetak.'}
+    </p>`;
+
+  table($('#tbl-logbook-tasks'), [
+    { title: 'Pengingat', render: (r) => `<div class="trunc">${esc(r.title)}</div>` },
+    { title: 'Jatuh tempo', cls: 'nowrap small', render: (r) => fmt.date(r.due_at) },
+    { title: 'Berulang', render: (r) => r.rrule ? '<span class="pill info">ya</span>' : '<span class="faint">sekali</span>' },
+    { title: '', render: (r) => `<button class="btn sm" data-done="${esc(r.task_uid)}">Selesai</button>` },
+  ], data.tasks || [], 'Belum ada pengingat logbook. Klik "Pasang seluruh jadwal".');
+
+  // WhatsApp template buttons
+  const waKinds = ['minta_ttd', 'kirim_file', 'minta_diskusi', 'followup', 'terima_kasih'];
+  const labels = { minta_ttd: 'Minta TTD', kirim_file: 'Kirim file', minta_diskusi: 'Minta diskusi',
+    followup: 'Follow-up', terima_kasih: 'Ucapan terima kasih' };
+  if (!$('#wa-buttons').dataset.ready) {
+    $('#wa-buttons').innerHTML = waKinds.map((k) =>
+      `<button class="btn sm" data-wa="${k}">${esc(labels[k])}</button>`).join('');
+    $('#wa-buttons').dataset.ready = '1';
+  }
+  const chosen = document.querySelector('[data-wa]');
+  if (chosen) loadWa(chosen.dataset.wa);
+};
+
+function loadWa(kind) {
+  const q = new URLSearchParams({
+    kind,
+    nama: $('#wa-nama').value,
+    nim: $('#wa-nim').value,
+    pembimbing: $('#wa-pembimbing').value,
+  });
+  api('/api/logbook/wa?' + q).then((r) => { $('#wa-text').textContent = r.message; })
+    .catch((e) => toast(e.message, 'error'));
+}
+
+panels.tasks = async () => {
+  const data = await api('/api/tasks?status=all&limit=200');
+  const overdue = new Set(data.overdue || []);
+  const rows = (data.tasks || []).filter((t) => t.status !== 'done');
+  const done = (data.tasks || []).filter((t) => t.status === 'done').slice(0, 20);
+
+  const cols = [
+    { title: 'Judul', render: (r) => `<div class="trunc">${esc(r.title)}
+        ${r.rrule ? '<span class="pill info" style="margin-left:6px">berulang</span>' : ''}</div>` },
+    { title: 'Jatuh tempo', cls: 'nowrap small', render: (r) => {
+        const late = overdue.has(r.task_uid);
+        return `<span class="${late ? 'pill danger' : ''}">${esc(fmt.date(r.due_at))}</span>`; } },
+    { title: 'Prioritas', render: (r) => `<span class="pill ${r.priority === 1 ? 'warn' : ''}">P${r.priority}</span>` },
+    { title: 'Sumber', cls: 'small faint', render: (r) => esc(r.source) },
+    { title: '', render: (r) => `<button class="btn sm" data-done="${esc(r.task_uid)}">✓</button>` },
+  ];
+  table($('#tbl-tasks'), cols, rows.concat(done), 'Belum ada tugas.');
+
+  $('#c-tasks').textContent = rows.length;
+};
+
+panels.insights = async () => {
+  const data = await api('/api/insights');
+  const st = data.streak || {};
+  $('#insight-stats').innerHTML = [
+    statCard(st.current || 0, 'Hari beruntun', `terbaik ${st.best || 0} hari`),
+    statCard(st.total_days || 0, 'Total hari aktif'),
+    statCard((data.insights || []).length, 'Insight tampil', '50 terbaru'),
+  ].join('');
+  $('#c-insights').textContent = st.today ? '•' : (st.current || 0);
+
+  const bars = (rows, key, label) => {
+    const peak = Math.max(1, ...rows.map((r) => r.count));
+    return rows.length ? rows.map((r) => `
+      <div class="hbar">
+        <div class="name" title="${esc(r[key])}">${esc(r[key])}</div>
+        <div class="track"><div class="fill" style="width:${(r.count / peak) * 100}%"></div></div>
+        <div class="val">${r.count}</div>
+      </div>`).join('') : '<div class="empty">Belum ada data.</div>';
+  };
+  $('#tag-bars').innerHTML = bars(data.tags || [], 'tag');
+  $('#platform-bars').innerHTML = bars(data.platforms || [], 'platform');
+
+  table($('#tbl-insights'), [
+    { title: 'Judul', render: (r) => `<div class="trunc" title="${esc(r.title)}">${esc(r.title)}</div>` },
+    { title: 'Tag', render: (r) => (r.tags || []).slice(0, 4).map((t) => `<span class="pill">#${esc(t)}</span>`).join(' ') },
+    { title: 'Sumber', cls: 'small faint', render: (r) => esc(r.source) },
+    { title: 'Waktu', cls: 'nowrap small', render: (r) => fmt.when(r.mtime) },
+  ], data.insights || [], 'Belum ada insight. Tekan tombol "Catat".');
+};
+
+const fmtDur = (sec) => {
+  sec = Math.max(0, Math.round(Number(sec) || 0));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  if (h) return `${h}j ${String(m).padStart(2, '0')}m`;
+  if (m) return `${m}m ${String(s).padStart(2, '0')}s`;
+  return `${s}s`;
+};
+
+panels.activity = async () => {
+  const f = await api('/api/focus?days=1&limit=60');
+  const st = f.stats || {};
+  const td = st.today || {};
+  const cur = st.now;
+  $('#c-focus').textContent = st.running ? '•' : 'mati';
+  $('#focus-stats').innerHTML = [
+    statCard(fmtDur(td.seconds), 'Total fokus hari ini',
+      st.running ? `disampel tiap ${st.interval_sec} dtk` : 'pencatat nonaktif'),
+    statCard(td.apps ?? 0, 'Aplikasi dipakai'),
+    statCard(td.segments ?? 0, 'Segmen jendela', 'ganti jendela = segmen baru'),
+    statCard(cur ? esc(cur.proc) : '—', 'Sedang aktif',
+      cur ? fmtDur(Date.now() / 1000 - cur.since) + ' di sini' : 'tidak ada'),
+  ].join('');
+
+  const apps = f.by_app || [];
+  const total = apps.reduce((a, r) => a + (Number(r.sec) || 0), 0);
+  table($('#tbl-focus-app'), [
+    { title: 'Aplikasi', render: (r) => esc(r.proc) },
+    { title: 'Waktu', cls: 'nowrap', render: (r) => fmtDur(r.sec) },
+    { title: '%', cls: 'nowrap small faint',
+      render: (r) => (total ? Math.round(100 * r.sec / total) + '%' : '—') },
+  ], apps, 'Belum ada data hari ini. Daemon (lifeos serve) mencatat otomatis.');
+
+  table($('#tbl-focus-task'), [
+    { title: 'Task (judul jendela)', render: (r) =>
+        `<div class="trunc" title="${esc(r.title)}">${esc(r.title)}</div>` },
+    { title: 'App', cls: 'small faint', render: (r) => esc(r.proc) },
+    { title: 'Waktu', cls: 'nowrap', render: (r) => fmtDur(r.sec) },
+  ], f.by_task || [], 'Belum ada task tercatat hari ini.');
+
+  table($('#tbl-focus-log'), [
+    { title: 'Mulai', cls: 'nowrap small', render: (r) => fmt.date(r.start_at) },
+    { title: 'Durasi', cls: 'nowrap', render: (r) => fmtDur((r.end_at || 0) - (r.start_at || 0)) },
+    { title: 'Aplikasi', cls: 'nowrap', render: (r) => esc(r.proc) },
+    { title: 'Judul jendela', render: (r) =>
+        `<div class="trunc" title="${esc(r.title)}">${esc(r.title)}</div>` },
+  ], f.recent || [], 'Belum ada log.');
+};
+
+panels.capture = async () => {
+  const s = await api('/api/status');
+  $('#vault-path').textContent = s.vault.root;
+  const counts = s.vault.counts || {};
+  const labels = {
+    '00_Inbox': 'Inbox log', '10_Daily': 'Daily note', '20_Projects': 'Project',
+    '30_Agents': 'Catatan agent', '40_Logbook': 'Logbook', '50_Insights': 'Insight',
+    '60_Tasks': 'Tugas', '90_Assets': 'Aset',
+  };
+  $('#vault-folders').innerHTML = Object.entries(counts).map(([folder, n]) =>
+    `<div class="card" style="padding:10px 12px">
+       <div class="value" style="font-size:20px">${n}</div>
+       <div class="label">${esc(labels[folder] || folder)}</div>
+     </div>`).join('') || '<div class="empty">Vault kosong atau belum ditemukan.</div>';
+};
+
+panels.system = async () => {
+  const s = await api('/api/status');
+  $('#drive-list').innerHTML = (s.drives || []).map((d) => {
+    const kind = d.used_pct > 92 ? 'danger' : d.used_pct > 75 ? 'warn' : 'ok';
+    return `<div style="margin-bottom:14px">
+      <div class="row"><b>${esc(d.drive)}</b>
+        <div class="spacer grow"></div>
+        <span class="small ${kind === 'danger' ? 'pill danger' : 'faint'}">${d.used_pct}% terpakai</span></div>
+      <div class="bar ${kind}"><i style="width:${Math.min(100, d.used_pct)}%"></i></div>
+      <div class="small faint" style="margin-top:4px">
+        sisa ${esc(fmt.bytes(d.free))} dari ${esc(fmt.bytes(d.total))}</div>
+    </div>`;
+  }).join('');
+
+  const t = s.telegram || {};
+  $('#telegram-box').innerHTML = t.configured
+    ? `<p style="margin-top:0">Sudah dikonfigurasi.</p>
+       <dl class="kv"><dt>Chat ID</dt><dd>${esc(t.chat_id)}</dd>
+       <dt>Token</dt><dd>tersimpan (disembunyikan)</dd></dl>
+       <button class="btn" id="btn-tg-test">Kirim pesan tes</button>`
+    : `<p style="margin-top:0">Belum dikonfigurasi. Untuk mengaktifkannya:</p>
+       <pre class="digest" style="font-size:11.5px">${esc(t.instructions || '')}</pre>
+       <button class="btn" id="btn-tg-test">Kirim pesan tes</button>`;
+
+  const cfg = await api('/api/config');
+  $('#config-box').textContent = JSON.stringify(cfg.config, null, 2);
+};
+
+// --------------------------------------------------------------------- tabs
+let currentPanel = null;
+
+function showPanel(name) {
+  if (!panels[name]) name = 'today';
+  $$('.nav button').forEach((b) => b.classList.toggle('active', b.dataset.panel === name));
+  $$('.panel').forEach((p) => p.classList.toggle('active', p.id === 'panel-' + name));
+  if (location.hash.slice(1) !== name) history.replaceState(null, '', '#' + name);
+  currentPanel = name;
+  const fn = panels[name];
+  if (fn) fn().catch((e) => toast(e.message, 'error'));
+}
+
+// Without this, changing the hash directly -- a bookmark, the browser's
+// back/forward buttons, or any external link -- would not switch panels.
+window.addEventListener('hashchange', () => {
+  const name = location.hash.slice(1) || 'today';
+  if (name !== currentPanel) showPanel(name);
+});
+
+// --------------------------------------------------------------------- scan
+let scanTimer = null;
+
+async function pollScan() {
+  try {
+    const s = await api('/api/scan');
+    if (s.running) {
+      setPill(`${s.stage} ${Math.round(s.progress * 100)}%`, 'info');
+      $('#btn-scan').disabled = true;
+      clearTimeout(scanTimer);
+      scanTimer = setTimeout(pollScan, 700);
+    } else {
+      $('#btn-scan').disabled = false;
+      setPill(s.error ? 'scan gagal' : 'siap', s.error ? 'danger' : '');
+      if (s.last_result && s.last_result.elapsed_sec) {
+        const r = s.last_result;
+        toast(`Pindai selesai: ${r.agents || 0} agent, ${r.sessions || 0} sesi, ${r.repos || 0} repo (${r.elapsed_sec}s)`, 'ok');
+        const active = $$('.panel.active').map((p) => p.id.replace('panel-', ''))[0];
+        if (panels[active]) panels[active]();
+      }
+    }
+  } catch (e) {
+    setPill('terputus', 'danger');
+  }
+}
+
+async function runScan() {
+  try {
+    await post('/api/scan', { stages: ['agents', 'repos', 'vault'] });
+    toast('Pindai dimulai…');
+    pollScan();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+// --------------------------------------------------------------------- boot
+function wire() {
+  $('#nav').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-panel]');
+    if (btn) showPanel(btn.dataset.panel);
+  });
+  $('#btn-scan').addEventListener('click', runScan);
+
+  // Delegated actions: done buttons, WA template buttons, Telegram test.
+  document.addEventListener('click', async (e) => {
+    const done = e.target.closest('[data-done]');
+    if (done) {
+      done.disabled = true;
+      try {
+        await post(`/api/task/${encodeURIComponent(done.dataset.done)}/done`);
+        toast('Tugas ditandai selesai', 'ok');
+        panels.tasks();
+      } catch (err) { toast(err.message, 'error'); done.disabled = false; }
+      return;
+    }
+    const wa = e.target.closest('[data-wa]');
+    if (wa) { loadWa(wa.dataset.wa); return; }
+
+    if (e.target.id === 'btn-tg-test') {
+      try {
+        const r = await post('/api/telegram/test');
+        toast(r.ok ? 'Pesan tes terkirim' : (r.instructions || 'Belum terkonfigurasi'), r.ok ? 'ok' : 'warn');
+      } catch (err) { toast(err.message, 'error'); }
+    }
+  });
+
+  $('#btn-add-task').addEventListener('click', async () => {
+    const input = $('#task-title');
+    const title = input.value.trim();
+    if (!title) { input.focus(); return; }
+    try {
+      await post('/api/task', { title });
+      input.value = '';
+      toast('Tugas dibuat', 'ok');
+      panels.tasks();
+    } catch (e) { toast(e.message, 'error'); }
+  });
+  $('#task-title').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#btn-add-task').click(); });
+
+  $('#btn-capture').addEventListener('click', async () => {
+    const text = $('#cap-text').value.trim();
+    if (!text) { $('#cap-text').focus(); return; }
+    const btn = $('#btn-capture');
+    btn.disabled = true;
+    try {
+      const r = await post('/api/insight', {
+        text,
+        title: $('#cap-title').value.trim(),
+        tags: $('#cap-tags').value.split(',').map((t) => t.trim()).filter(Boolean),
+        source: 'dashboard',
+      });
+      $('#cap-text').value = ''; $('#cap-title').value = ''; $('#cap-tags').value = '';
+      toast(`Tersimpan: ${r.name}`, 'ok');
+      panels.insights();
+    } catch (e) { toast(e.message, 'error'); }
+    finally { btn.disabled = false; }
+  });
+  $('#cap-text').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('#btn-capture').click();
+  });
+
+  let searchTimer;
+  $('#search-box').addEventListener('input', (e) => {
+    clearTimeout(searchTimer);
+    const term = e.target.value.trim();
+    if (term.length < 2) { $('#search-results').innerHTML = ''; return; }
+    searchTimer = setTimeout(async () => {
+      try {
+        const r = await api('/api/search?q=' + encodeURIComponent(term) + '&limit=20');
+        $('#search-results').innerHTML = r.results.length
+          ? r.results.map((x) => `
+              <div style="padding:7px 0;border-bottom:1px solid var(--line-soft)">
+                <div class="trunc"><b>${esc(x.title)}</b></div>
+                <div class="small faint trunc">${esc(x.excerpt)}</div>
+                <div class="mono small faint">${esc(x.path)}</div>
+              </div>`).join('')
+          : '<div class="empty">Tidak ada hasil.</div>';
+      } catch (err) { $('#search-results').innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+    }, 260);
+  });
+
+  $('#btn-pdf').addEventListener('click', async () => {
+    const btn = $('#btn-pdf');
+    btn.disabled = true;
+    $('#pdf-status').innerHTML = '<span class="spinner"></span> membuat…';
+    try {
+      const r = await post('/api/logbook/pdf', {
+        nama: $('#lb-nama').value, nim: $('#lb-nim').value, pembimbing: $('#lb-pembimbing').value,
+      });
+      if (r.ok) {
+        $('#pdf-status').textContent = `${r.size_kb} KB · ${r.browser}`;
+        $('#btn-open-pdf').disabled = false;
+        $('#btn-open-pdf').onclick = () => window.open('file:///' + r.pdf.replace(/\\/g, '/'), '_blank');
+        toast('PDF siap', 'ok');
+      } else {
+        $('#pdf-status').textContent = r.reason || 'gagal';
+        toast('PDF gagal: ' + (r.reason || ''), 'error');
+      }
+    } catch (e) { toast(e.message, 'error'); }
+    finally { btn.disabled = false; }
+  });
+
+  $('#btn-plan').addEventListener('click', async () => {
+    const btn = $('#btn-plan');
+    btn.disabled = true;
+    try {
+      const r = await post('/api/logbook/plan', {});
+      toast(`${r.created} pengingat logbook dibuat`, 'ok');
+      panels.logbook();
+    } catch (e) { toast(e.message, 'error'); }
+    finally { btn.disabled = false; }
+  });
+
+  $('#btn-copy-wa').addEventListener('click', async () => {
+    const text = $('#wa-text').textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('Tersalin ke clipboard', 'ok');
+    } catch {
+      // Clipboard API needs a secure context; fall back to a selection copy.
+      const range = document.createRange();
+      range.selectNodeContents($('#wa-text'));
+      const sel = window.getSelection();
+      sel.removeAllRanges(); sel.addRange(range);
+      toast('Diseleksi — tekan Ctrl+C', 'warn');
+    }
+  });
+
+  ['#session-filter', '#repo-filter'].forEach((sel) => {
+    $(sel).addEventListener('input', () => {
+      const active = $$('.panel.active').map((p) => p.id.replace('panel-', ''))[0];
+      if (panels[active]) panels[active]();
+    });
+  });
+
+  ['#wa-nama', '#wa-nim', '#wa-pembimbing'].forEach((sel) => {
+    $(sel).addEventListener('change', () => {
+      const activeBtn = $('[data-wa]');
+      if (activeBtn) loadWa(activeBtn.dataset.wa);
+    });
+  });
+}
+
+function tickClock() {
+  const now = new Date();
+  $('#clock').textContent = now.toLocaleString('id-ID', {
+    weekday: 'short', day: '2-digit', month: 'short',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+  });
+}
+
+function boot() {
+  wire();
+  tickClock();
+  setInterval(tickClock, 1000);
+  showPanel(location.hash.slice(1) || 'today');
+  pollScan();
+  setInterval(() => { if ($$('.panel.active')[0]?.id !== 'panel-today') return; }, 60000);
+  // Refresh the Today panel every 90s so counts stay honest without manual reload.
+  setInterval(() => {
+    const active = $$('.panel.active').map((p) => p.id.replace('panel-', ''))[0];
+    if (active === 'today') panels.today().catch(() => {});
+    if (active === 'activity') panels.activity().catch(() => {});
+  }, 90000);
+}
+
+document.addEventListener('DOMContentLoaded', boot);

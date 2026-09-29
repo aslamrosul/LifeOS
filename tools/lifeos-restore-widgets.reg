@@ -1,0 +1,20 @@
+﻿Windows Registry Editor Version 5.00
+
+; ==============================================================================
+;  KEMBALIKAN: hidupkan lagi Windows 11 Widgets
+;  Pasangkan dengan: lifeos-disable-widgets.reg
+;
+;  CARA PAKAI: klik kanan -> Merge, pilih Yes, lalu restart explorer.exe
+;
+;  PENTING: untuknhịn nilai "AllowNewsAndInterests" dihapus sepenuhnya
+;  (tidak di-set ke 1). Windows akan kembali ke default, yaitu News &
+;  Interests aktif. Kalau Anda ingin widget tapi tanpa berita, jalankan
+;  lifeos-disable-widgets.reg lagi - registry editor akan menggabungkan,
+;  bukan menimpa.
+; ==============================================================================
+
+[HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced]
+"TaskbarDa"=-
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Dsh]
+"AllowNewsAndInterests"=-

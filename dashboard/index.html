@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LifeOS — Dashboard</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: #f4f5f7; color: #222; }
+  header { background: #1f2937; color: #fff; padding: 16px 24px; display: flex; align-items: center; gap: 12px; }
+  header h1 { font-size: 1.2rem; margin: 0; }
+  header small { color: #9ca3af; }
+  header button { margin-left: auto; background: #3b82f6; color: #fff; border: 0; border-radius: 8px; padding: 8px 16px; cursor: pointer; font-size: 0.9rem; }
+  header button:hover { background: #2563eb; }
+  main { max-width: 900px; margin: 0 auto; padding: 20px; }
+  .kartu-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .kartu { background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+  .kartu .angka { font-size: 2rem; font-weight: 700; margin: 4px 0; }
+  .kartu .label { color: #6b7280; font-size: 0.85rem; }
+  .baik { color: #059669; } .kurang { color: #d97706; } .info { color: #2563eb; }
+  section { background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.1); margin-bottom: 16px; }
+  section h2 { font-size: 1rem; margin: 0 0 12px; }
+  .baris { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid #eee; font-size: 0.9rem; }
+  .baris:first-of-type { border-top: 0; }
+  .bar { flex: 1; height: 8px; background: #e5e7eb; border-radius: 4px; overflow: hidden; }
+  .bar > div { height: 100%; background: #3b82f6; border-radius: 4px; }
+  .bar-luar { height: 10px; background: #e5e7eb; border-radius: 5px; overflow: hidden; margin-top: 8px; }
+  .bar-luar > div { height: 100%; background: #059669; }
+  #galat { display: none; background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; font-size: 0.9rem; }
+  footer { text-align: center; color: #9ca3af; font-size: 0.8rem; padding: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>LifeOS — Dashboard</h1>
+  <small id="waktu">memuat…</small>
+  <button id="segarkan" type="button">Segarkan</button>
+</header>
+<main>
+  <div id="galat"></div>
+  <div class="kartu-grid">
+    <div class="kartu"><div class="label">Insight tersimpan</div><div class="angka info" id="k-insight">–</div></div>
+    <div class="kartu"><div class="label">Inbox belum diproses</div><div class="angka kurang" id="k-inbox">–</div></div>
+    <div class="kartu"><div class="label">Logbook bulan ini</div><div class="angka" id="k-logbook">–</div><div class="label" id="k-logbook-det"></div></div>
+    <div class="kartu"><div class="label">Daily note 7 hari terakhir</div><div class="angka info" id="k-daily">–</div></div>
+  </div>
+  <section>
+    <h2>Kelengkapan daily note (7 hari terakhir)</h2>
+    <div id="ringkas">memuat…</div>
+    <div class="bar-luar"><div id="bar-harian" style="width:0%"></div></div>
+  </section>
+  <section>
+    <h2>Rincian harian</h2>
+    <div id="daftar">memuat…</div>
+  </section>
+</main>
+<footer>LifeOS lokal &bull; data dari Obsidian vault &bull; offline, tanpa CDN</footer>
+<script>
+async function muat() {
+  var galat = document.getElementById('galat');
+  galat.style.display = 'none';
+  try {
+    var res = await fetch('/api/stats', { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    var s = await res.json();
+  } catch (e) {
+    galat.textContent = 'Gagal memuat /api/stats: ' + e.message + '. Pastikan server.py berjalan.';
+    galat.style.display = 'block';
+    return;
+  }
+  document.getElementById('k-insight').textContent = s.insights;
+  document.getElementById('k-inbox').textContent = s.inbox_belum_diproses;
+  var logEl = document.getElementById('k-logbook');
+  if (s.logbook.ada) {
+    logEl.textContent = 'Ada ✓'; logEl.className = 'angka baik';
+    document.getElementById('k-logbook-det').textContent = s.logbook.berkas.join(', ');
+  } else {
+    logEl.textContent = 'Belum ✗'; logEl.className = 'angka kurang';
+    document.getElementById('k-logbook-det').textContent = 'bulan ' + s.logbook.bulan;
+  }
+  document.getElementById('k-daily').textContent = s.daily_terakhir.length + '/7';
+  document.getElementById('waktu').textContent = 'diperbarui ' + s.diperbarui;
+  document.getElementById('ringkas').textContent =
+    s.daily_terakhir.length + ' dari 7 hari ada catatannya.';
+  document.getElementById('bar-harian').style.width =
+    Math.round(s.daily_terakhir.length / 7 * 100) + '%';
+  var maks = 1;
+  s.daily_terakhir.forEach(function (d) { if (d.jumlah_item > maks) maks = d.jumlah_item; });
+  var html = '';
+  if (!s.daily_terakhir.length) html = '<div class="baris">Belum ada daily note.</div>';
+  s.daily_terakhir.forEach(function (d) {
+    var pct = Math.round(d.jumlah_item / maks * 100);
+    html += '<div class="baris"><span style="min-width:110px">' + d.tanggal + '</span>' +
+      '<div class="bar"><div style="width:' + pct + '%"></div></div>' +
+      '<span>' + d.jumlah_item + ' item</span></div>';
+  });
+  document.getElementById('daftar').innerHTML = html;
+}
+document.getElementById('segarkan').addEventListener('click', muat);
+muat();
+</script>
+</body>
+</html>
