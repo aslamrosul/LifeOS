@@ -1,0 +1,45 @@
+# CI LifeOS — dijalankan tiap push / pull request ke main.
+#
+# Runner Windows karena seluruh suite memakai Tkinter + Win32
+# (RegisterHotKey, GetSystemMetrics, layar pilih karakter).
+# Runner tidak punya layar nyata, jadi langkah screenshot otomatis
+# dilewati oleh suite (env CI sudah diset GitHub).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: kompilasi + rahasia + suite
+    runs-on: windows-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Siapkan Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Pasang dependensi
+        run: python -m pip install -r requirements.txt
+
+      - name: Kompilasi semua .py (deteksi syntax error)
+        run: python -m compileall -q lifeos.py desk agents core modules notify capture dashboard tools tests
+
+      - name: Pindai rahasia yang mau masuk repo
+        run: python tests/secret_scan.py
+
+      - name: Jalankan suite verifikasi
+        run: python tests/run_all.py --ci

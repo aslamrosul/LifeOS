@@ -1,0 +1,12 @@
+# Dependensi pihak-ketiga LifeOS.
+#
+# Inti (lifeos.py, core/, modules/, agents/, notify/, capture/) memakai
+# Python stdlib saja — tidak butuh file ini sama sekali.
+#
+# Dua baris di bawah HANYA dibutuhkan asisten desktop (desk/assistant.py):
+#   Pillow  -> render/ukur gambar, foto karakter di layar pilih karakter
+#   pystray -> ikon tray (sembunyi/munculkan asisten, keluar)
+#
+# Pasang:   python -m pip install -r requirements.txt
+Pillow>=10.0
+pystray>=0.19

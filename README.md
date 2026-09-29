@@ -5,7 +5,10 @@ Antigravity, WorkBuddy, Claude, Codex, Gemini, Grok, Copilot, Kiro, Qoder, ZCode
 n8n, Hermes, Pinokio, VS Code, dan JetBrains — ditambah repo git, logbook
 magang, insight, pengingat, dan vault Obsidian.
 
-Nol dependensi. Python stdlib saja. Sekitar **25 MB RAM**.
+Inti (CLI, daemon, dashboard, Telegram) **nol dependensi** — Python stdlib
+saja, sekitar **25 MB RAM**. Hanya asisten desktop (`desk/assistant.py`) yang
+butuh dua paket: `Pillow` + `pystray` — pasang dengan
+`python -m pip install -r requirements.txt`.
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
@@ -201,6 +204,9 @@ LifeOS/
 ├── notify/
 │   └── telegram.py        bot two-way
 ├── web/                   dashboard (tanpa build, tanpa CDN)
+├── desk/                   asisten desktop: skin, tema, tray, hotkey, karakter
+├── tests/                  suite verifikasi + pemindai rahasia (CI)
+├── requirements.txt        Pillow + pystray — hanya untuk asisten desktop
 ├── tools/
 │   └── free-space.ps1     pembersihan C: (junction + cache)
 └── install/install.ps1    autostart + scheduled task
@@ -240,6 +246,33 @@ python -m agents.detect     # ringkasan deteksi agent
 python -m agents.bridge     # preview jembatan
 .\tools\free-space.ps1      # dry-run pembersihan disk
 ```
+
+---
+
+## Pengujian
+
+Sembilan suite verifikasi (271 pemeriksaan) menutup asisten desktop, skin &
+tema, layar pilih karakter, jendela/input, otak jawaban, sampai hotkey.
+Runner-nya memulihkan `~/.lifeos` (skin/kscale/tema) seperti semula — aman
+dijalankan kapan pun.
+
+```powershell
+python tests/run_all.py            # semua suite
+python tests/run_all.py --ci       # mode CI: screenshot dilewati
+python tests/run_all.py --only verify_theme
+python tests/run_all.py --list
+python tests/secret_scan.py        # tak ada token/key yang mau masuk repo
+```
+
+Catatan: suite `verify_hotkey` butuh asisten desktop **tidak berjalan**
+(Ctrl+Alt+K hanya boleh dipegang satu proses) — runner mendeteksi dan
+melewatkannya sendiri dengan peringatan.
+
+Tiap push ke `main` dijalankan pula oleh GitHub Actions
+(`.github/workflows/ci.yml`): kompilasi semua `.py`, pemindai rahasia, lalu
+seluruh suite di runner Windows.
+
+---
 
 ## Troubleshooting
 

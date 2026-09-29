@@ -48,6 +48,8 @@ Thumbs.db
 desktop.ini
 
 # ---- Temuan spesifik proyek LifeOS ----
+# Keluaran uji: screenshot & artefak suite (tests/), tidak di-commit
+tests/_out/
 # Artefak task otomasi BotFather (berisi app_ref / window_refs sesi lokal,
 # bukan token — tetap jangan di-commit)
 botfather-task.json
