@@ -54,18 +54,33 @@ for q in ("saya sekarang mengerjakan apa?",
     ck(f"ACTIVITY_RE kena: {q!r}", bool(brain.ACTIVITY_RE.search(q)))
 
 st = F.stats()
-ck("stats()['now'] terisi walau perekam di proses lain",
-   bool(st.get("now")), str(st.get("now")))
-ck("now punya proc+title", bool(st.get("now")) and
-   bool(st["now"].get("proc")) and bool(st["now"].get("title")),
-   str(st.get("now")))
-ck("focus.current() baca dari SQLite", bool(F.current()), str(F.current()))
+cur = F.current()
+# Data aktivitas hanya ada kalau perekam (daemon) pernah/jalan di mesin ini.
+# Runner CI bersih tidak punyanya — lewati dengan pesan, jangan dianggap gagal.
+if st.get("now"):
+    ck("stats()['now'] terisi walau perekam di proses lain",
+       True, str(st.get("now")))
+    ck("now punya proc+title",
+       bool(st["now"].get("proc")) and bool(st["now"].get("title")),
+       str(st.get("now")))
+else:
+    print("SKIP  perekam aktivitas tidak jalan di mesin ini "
+          "-> 2 cek fokus 'now' dilewati")
+
+if cur:
+    ck("focus.current() baca dari SQLite", True, str(cur))
+else:
+    print("SKIP  belum ada riwayat fokus -> cek focus.current() dilewati")
 
 snip = brain._focus_snippet()
-ck("snippet punya 'lagi fokus sekarang'", "lagi fokus sekarang" in snip,
-   snip.splitlines()[-1] if snip else "(kosong)")
-ck("snippet punya rincian per tugas (judul jendela)",
-   "per tugas" in snip, str(len(snip)))
+if cur or "belum ada kegiatan" not in snip:
+    ck("snippet punya 'lagi fokus sekarang'", "lagi fokus sekarang" in snip,
+       snip.splitlines()[-1] if snip else "(kosong)")
+    ck("snippet punya rincian per tugas (judul jendela)",
+       "per tugas" in snip, str(len(snip)))
+else:
+    print("SKIP  snippet fokus kosong (belum ada kegiatan terekam) "
+          "-> 2 cek snippet dilewati")
 
 # blok fokus harus DI DEPAN memori harian (bukan di belakang)
 src = open(str(ROOT / "notify" / "brain.py"), encoding="utf-8").read()

@@ -130,9 +130,17 @@ def baseline_state() -> None:
         print(f"  ! baseline state dilewati: {exc}")
 
 
-def tail(out: str, n: int = 14) -> str:
+def tail(out: str) -> str:
+    """Semua baris gagal + ekor singkat — cukup untuk diagnosa di CI."""
     lines = [ln for ln in out.splitlines() if ln.strip()]
-    return "\n".join(lines[-n:])
+    bad = [ln for ln in lines
+           if re.search(r"\bFAIL\b|Traceback|\bError\b|gagal:|SKIP", ln)]
+    ekor = lines[-8:]
+    seen = []
+    for ln in bad + ekor:
+        if ln not in seen:
+            seen.append(ln)
+    return "\n".join(seen)
 
 
 def main() -> int:
@@ -204,7 +212,7 @@ def main() -> int:
                 detail += f"  (log: tests/_out/{name}.log)"
             rows.append((name, status, detail, "", ""))
             if not ok:
-                print(f"--- {name} (tail) ---")
+                print(f"--- {name} (gagal) ---")
                 print(tail(out))
                 print()
     finally:

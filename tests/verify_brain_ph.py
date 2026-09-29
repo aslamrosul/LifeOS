@@ -145,12 +145,19 @@ from notify import brain  # noqa: E402
 
 # snippet aktivitas: rincian per tugas (judul jendela)
 snip = brain._focus_snippet()
-ck("snippet memuat rincian PER TUGAS (judul jendela)",
-   "per tugas (aplikasi + judul jendela" in snip, snip[:150].replace("\n", " | "))
-ck("snippet menjelaskan makna judul (tab/jendela AKTIF)",
-   "tab/jendela AKTIF" in snip, snip[:150].replace("\n", " | "))
-ck("snippet ada riwayat terakhir (8 entri)", "riwayat terakhir" in snip)
-ck("snippet tetap wajar (< 3500 karakter)", 0 < len(snip) < 3500, len(snip))
+if "belum ada kegiatan" in snip:
+    # mesin bersih (mis. runner CI) belum pernah merekam aktivitas
+    print("SKIP  snippet fokus kosong (belum ada riwayat kegiatan) "
+          "-> 3 cek isi snippet dilewati")
+    ck("snippet tetap wajar (< 3500 karakter)", 0 < len(snip) < 3500, len(snip))
+else:
+    ck("snippet memuat rincian PER TUGAS (judul jendela)",
+       "per tugas (aplikasi + judul jendela" in snip,
+       snip[:150].replace("\n", " | "))
+    ck("snippet menjelaskan makna judul (tab/jendela AKTIF)",
+       "tab/jendela AKTIF" in snip, snip[:150].replace("\n", " | "))
+    ck("snippet ada riwayat terakhir (8 entri)", "riwayat terakhir" in snip)
+    ck("snippet tetap wajar (< 3500 karakter)", 0 < len(snip) < 3500, len(snip))
 
 
 class _FakeRes:
@@ -180,6 +187,11 @@ def _fake(url_or_req, timeout=None, **kw):
     return _FakeRes({"choices": [{"message": {"content": " jawaban uji "}}]})
 
 
+# Mesin bersih (runner CI) tidak punya OPENROUTER_API_KEY, sehingga
+# _api_key() melempar RuntimeError SEBELUM urlopen dipanggil. Yang diuji di
+# sini perilaku respons model — bukan pengambilan kunci — jadi pakai kunci semu.
+_orig_key = brain._api_key
+brain._api_key = lambda: "kunci-uji-semu"
 brain.urllib.request.urlopen = _fake
 try:
     try:
@@ -224,6 +236,7 @@ try:
            f"{type(exc).__name__}: {exc}")
 finally:
     brain.urllib.request.urlopen = _orig
+    brain._api_key = _orig_key
 
 print(f"\n{'LULUS' if not FAILS else 'GAGAL'}: {len(FAILS)} gagal")
 if FAILS:

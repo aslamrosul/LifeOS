@@ -41,6 +41,34 @@ def check(name, cond, extra=""):
         print(f"  FAIL {name}   {extra}")
 
 
+def faktor(base):
+    """Faktor yang benar: ikut kscale, lalu di-clamp biar muat layar.
+
+    Menyalin rumus _cs_open supaya pemeriksaan ukuran berlaku di layar
+    berapa pun (runner CI 1024x768 meng-clamp 100% menjadi 0.901).
+    """
+    sw, sh = (A.ctypes.windll.user32.GetSystemMetrics(0),
+              A.ctypes.windll.user32.GetSystemMetrics(1))
+    s = round(min(2.2, max(A.K_MIN_SCALE, base)), 3)
+    if sh > 60:
+        s = min(s, round((sh - 60) / A.Assistant.CS_H, 3))
+    if sw > 60:
+        s = min(s, round((sw - 60) / A.Assistant.CS_W, 3))
+    return max(A.K_MIN_SCALE, s)
+
+
+def ukuran(s):
+    """Ukuran jendela yang benar untuk faktor s (sama seperti _cs_open)."""
+    return (max(160, round(A.Assistant.CS_W * s)),
+            max(220, round(A.Assistant.CS_H * s)))
+
+
+def pusat(box, s):
+    """Titik tengah kotak desain -> koordinat piksel pada faktor s."""
+    return (round((box[0] + box[2]) / 2 * s),
+            round((box[1] + box[3]) / 2 * s))
+
+
 orig_skin = A.load_skin()
 orig_theme = dict(A.THEME)
 app = None
@@ -92,9 +120,12 @@ try:
         time.sleep(0.02)
     win = app._cs_win
     check("layar select terbuka", win is not None and win.winfo_exists())
-    check("ukuran 640 x 786 (CS_W x CS_H)",
-          (app._cs_w, app._cs_h) == (A.Assistant.CS_W, A.Assistant.CS_H)
-          == (640, 786), (app._cs_w, app._cs_h))
+    s1 = faktor(app._k_scale)
+    check("ukuran = desain x faktor (ikut kscale + clamp layar)",
+          (app._cs_w, app._cs_h) == ukuran(s1),
+          ((app._cs_w, app._cs_h), ukuran(s1), f"s={s1}"))
+    check("faktor jendela konsisten (_cs_s)", abs(app._cs_s - s1) < 0.001,
+          (app._cs_s, s1))
     check("artwork choose-character.png tak dipakai",
           not hasattr(A.Assistant, "CS_IMG"))
     check("sumber gambar hanya cat.png & bunny.png",
@@ -136,9 +167,9 @@ try:
           hit(0.19, 0.77))
     check("hit piringan Bunny", hit(0.60, 0.76) == "bunny", hit(0.60, 0.76))
     check("hit area kosong -> None", hit(0.5, 0.10) is None, hit(0.5, 0.10))
-    for nm, (bx0, by0, bx1, by1) in app.CS_BOX.items():   # layout kode px
-        check(f"hit pusat kotak {nm}",
-              app._cs_hit((bx0 + bx1) // 2, (by0 + by1) // 2) == nm, nm)
+    for nm, box in app.CS_BOX.items():   # kode px -> piksel faktor jendela
+        p = pusat(box, app._cs_s)
+        check(f"hit pusat kotak {nm}", app._cs_hit(*p) == nm, (p, nm))
 
     # --- 4. pick & step -------------------------------------------------------
     check("pilihan awal valid", app._cs_sel in ("ironcat", "bunny"), app._cs_sel)
