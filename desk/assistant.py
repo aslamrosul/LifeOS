@@ -19,6 +19,12 @@ Tema kustom      : warna aksen/background, wallpaper sidebar, foto profil &
 
 Pindah skin: 🎨 (kucing <-> komik), ⛶ (kucing -> aplikasi), 🐱 (aplikasi ->
 kucing), atau `--skin kucing|komik|aplikasi`. Pilihan di ~/.lifeos/skin.txt.
+
+Tutup/minimize: dari jendela expand, − maupun ✕ KEMBALI ke overlay kucing
+(jendela tak pernah lenyap). Dari kucing, − maupun ✕ hanya menyembunyikan —
+proses tetap hidup. Panggil lagi: hotkey global Ctrl+Alt+K atau klik ikon
+tray (menu: Buka / Overlay kucing / Keluar). Keluar TOTAL hanya dari tray.
+
 Jalan: python desk/assistant.py   (atau start-assistant.vbs tanpa console)
 """
 import ctypes
@@ -29,6 +35,7 @@ import sys
 import threading
 import time
 import webbrowser
+from ctypes import wintypes
 from pathlib import Path
 
 # HARUS sebelum Tk dibuat: render tajam pada layar 125% + koordinat piksel fisik
@@ -380,8 +387,19 @@ class Assistant(tk.Tk):
         self._dead = False
         self._jobs: set = set()          # timer after yang harus dibatalkan
         self.bind("<Configure>", self._on_configure)
+        # (−) minimize jendela expand -> kembali ke overlay kucing
+        self.bind("<Unmap>", self._on_unmap)
         self.bind_all("<MouseWheel>", self._on_wheel)
-        self.protocol("WM_DELETE_WINDOW", self.withdraw_btn)
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
+
+        # aksi dari luar thread (ikon tray, hotkey global) -> antre ke main
+        self._act_q: queue.Queue = queue.Queue()
+        self._hk_armed = True           # hotkey edge-triggered (fallback)
+        self._hk_tid: int | None = None  # thread RegisterHotKey (untuk WM_QUIT)
+        self._hk_hwnd: int | None = None
+        self._hk_wc = None               # jaga referensi WNDPROC ctypes
+        self._min_guard = False         # cegah Unmap ganda saat rebuild
+        self._tray = None               # pystray.Icon (kalau terpasang)
 
         self._build()
         self._later(100, self._pump)
@@ -405,6 +423,15 @@ class Assistant(tk.Tk):
 
     def destroy(self) -> None:
         self._dead = True
+        # matikan thread hotkey (kalau pakai RegisterHotKey) + ikon tray
+        tid = getattr(self, "_hk_tid", None)
+        if tid:
+            try:
+                ctypes.windll.user32.PostThreadMessageW(tid, 0x0012, 0, 0)
+            except Exception:
+                pass
+            self._hk_tid = None
+        self._stop_tray()
         self._cancel_anim()
         for job in list(self._jobs):
             try:
@@ -684,12 +711,14 @@ class Assistant(tk.Tk):
 
         # tombol melayang kanan-atas: ✕ ⛶ – 🎨 📐 (🎨 = ganti skin,
         # 📐 = atur ukuran 100% / 66% / 33% — posisi di samping 🎨)
+        # ✕ dan – SAMA: sembunyikan saja, proses tetap hidup supaya bisa
+        # dipanggil lagi lewat ikon tray / Ctrl+Alt+K (keluar = menu tray)
         bs = int(24 * S)
         gap = int(5 * S)
         x = w - int(12 * S) - bs
         btns: list[tuple[str, tk.Canvas]] = []
         for sym, fill, fg, cmd in (
-            ("✕", PIX_RED, "#FFFFFF", self.destroy),
+            ("✕", PIX_RED, "#FFFFFF", self.withdraw_btn),
             ("⛶", PIX_GOLD, "#5A3A05", self._open_full),
             ("–", PIX_GOLD, "#5A3A05", self.withdraw_btn),
             ("🎨", "#6D5BD0", "#FFFFFF", lambda: self.set_skin("komik")),
@@ -2223,7 +2252,7 @@ class Assistant(tk.Tk):
         m.add_command(label="📁  Buka folder Obsidian",
                       command=self._open_vault)
         m.add_separator()
-        m.add_command(label="✕  Tutup", command=self.withdraw_btn)
+        m.add_command(label="✕  Tutup", command=self._on_close)
         self._ap_more = m
         self._pop_menu(m, event.x_root, event.y_root + 4, 8)
 
@@ -2621,7 +2650,277 @@ class Assistant(tk.Tk):
         webbrowser.open("https://t.me/LifeOSAsistenBot")
 
     def withdraw_btn(self) -> None:
+        """Sembunyikan jendela (proses tetap hidup -> bisa dipanggil lagi
+        lewat ikon tray atau Ctrl+Alt+K)."""
         self.withdraw()
+
+    # -- tutup / minimize: expand <-> kucing --------------------------- #
+    def _on_close(self) -> None:
+        """Tombol ✕ title bar Windows (WM_DELETE_WINDOW).
+
+        Dari jendela expand: jangan lenyap — kembali ke overlay kucing.
+        Dari kucing: sembunyikan (keluar total ada di menu tray).
+        """
+        if self.skin == "aplikasi":
+            self.set_skin("kucing")
+        else:
+            self.withdraw_btn()
+
+    def _on_unmap(self, event: tk.Event) -> None:
+        """Tombol − (minimize) di jendela expand -> kembali ke kucing.
+
+        Tanpa ini jendela mengecil ke taskbar dan asisten seolah hilang.
+        dipanggil juga saat anak widget dibongkar, jadi disaring: hanya
+        jendela sendiri, skin expand, dan state benar-benar 'iconic'.
+        """
+        if event.widget is not self or self._dead or self._min_guard:
+            return
+        if self.skin != "aplikasi":
+            return
+        try:
+            if self.state() != "iconic":
+                return
+        except Exception:
+            return
+        self._min_guard = True
+
+        def go() -> None:
+            try:
+                if not self._dead:
+                    self.set_skin("kucing")   # set_skin() juga deiconify
+            finally:
+                self._min_guard = False
+
+        self.after(30, go)
+
+    def show_lifeos(self) -> None:
+        """Panggil kembali asisten (hotkey Ctrl+Alt+K / ikon tray)."""
+        if self._dead:
+            return
+        try:
+            self.deiconify()
+        except Exception:
+            return
+        if self.skin == "kucing":
+            try:
+                self.attributes("-topmost", True)
+            except Exception:
+                pass
+        try:
+            self.lift()
+        except Exception:
+            return
+        self._ensure_onscreen()
+
+    def quit_app(self) -> None:
+        """Keluar TOTAL — hanya lewat menu tray (jendela sering tak ada)."""
+        self._stop_tray()
+        self.destroy()
+
+    # -- hotkey global: Ctrl+Alt+K ------------------------------------- #
+    @staticmethod
+    def _combo_pressed() -> bool:
+        """Ctrl+Alt+K sedang ditekan? GetAsyncKeyState murah (~µs)."""
+        try:
+            u32 = ctypes.windll.user32
+            k = u32.GetAsyncKeyState(0x4B) & 0x8000       # K
+            ctrl = (u32.GetAsyncKeyState(0x11) & 0x8000) or \
+                   (u32.GetAsyncKeyState(0xA2) & 0x8000)   # Ctrl L/R
+            alt = (u32.GetAsyncKeyState(0x12) & 0x8000) or \
+                  (u32.GetAsyncKeyState(0xA5) & 0x8000)    # Alt L/R
+            return bool(k and ctrl and alt)
+        except Exception:
+            return False
+
+    def _hk_scan(self, hit: bool) -> None:
+        """Satu kali cek hotkey — edge-triggered, satu tean = satu aksi."""
+        if hit and self._hk_armed:
+            self._hk_armed = False
+            self._act_q.put("show")
+        elif not hit:
+            self._hk_armed = True
+
+    def _hk_loop(self) -> None:
+        """FALLBACK: poll hotkey tiap 50ms (dipakai kalau RegisterHotKey
+        gagal — mis. kombinasi sudah dipakai aplikasi lain)."""
+        while not self._dead:
+            try:
+                self._hk_scan(self._combo_pressed())
+            except Exception:
+                pass
+            time.sleep(0.05)
+
+    def _hk_register(self) -> bool:
+        """Jalur UTAMA: RegisterHotKey(Ctrl+Alt+K) di thread sendiri.
+
+        Kenapa bukan polling: GetAsyncKeyState ternyata tidak melihat
+        status tombol di mesin ini (diuji: 256 kunci disampel 3 detik tak
+        satu pun terbaca, injeksi pun lolos). RegisterHotKey disampaikan
+        sistem sebagai WM_HOTKEY ke jendela kita — nol CPU, tak pernah
+        meleset walau tombol ditekan sebentar.
+
+        Jendela tersembunyi sengaja ATAS (top-level), bukan message-only,
+        supaya bisa diperiksa dari proses lain (EnumWindows by class) untuk
+        membuktikan hotkey benar-benar terdaftar.
+        """
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+        # restype + argtypes WAJIB: default c_int memotong pointer di x64,
+        # dan tanpa argtypes str Python dikirim sebagai char* padahal API-nya
+        # Wide -> nama kelas salah kapital & CreateWindowExW gagal (1407).
+        user32.DefWindowProcW.restype = ctypes.c_ssize_t
+        user32.DefWindowProcW.argtypes = [wintypes.HWND, ctypes.c_uint,
+                                          wintypes.WPARAM, wintypes.LPARAM]
+        user32.CreateWindowExW.restype = wintypes.HWND
+        user32.CreateWindowExW.argtypes = [
+            wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR,
+            wintypes.DWORD, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            ctypes.c_int, wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE,
+            ctypes.c_void_p]
+        kernel32.GetModuleHandleW.restype = wintypes.HMODULE
+        kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+        user32.RegisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int,
+                                          ctypes.c_uint, ctypes.c_uint]
+        user32.UnregisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int]
+        user32.DestroyWindow.argtypes = [wintypes.HWND]
+        user32.GetMessageW.restype = ctypes.c_int
+        user32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG),
+                                       wintypes.HWND, ctypes.c_uint,
+                                       ctypes.c_uint]
+        user32.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
+        user32.DispatchMessageW.restype = ctypes.c_ssize_t
+        user32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
+        WM_HOTKEY, WM_QUIT = 0x0312, 0x0012
+        MOD_ALT, MOD_CTRL, MOD_NOREPEAT = 0x0001, 0x0002, 0x4000
+        VK_K = 0x4B
+        HK_ID = 0x4C4F           # 'LO'
+        CLS = "LifeOSHotkeyWnd"
+
+        WNDPROC = ctypes.WINFUNCTYPE(
+            ctypes.c_ssize_t, wintypes.HWND, ctypes.c_uint,
+            wintypes.WPARAM, wintypes.LPARAM)
+
+        @WNDPROC
+        def wndproc(hwnd, msg, wp, lp):
+            try:
+                if msg == WM_HOTKEY:
+                    self._act_q.put("show")
+                    return 0
+            except Exception:
+                pass
+            return user32.DefWindowProcW(hwnd, msg, wp, lp)
+
+        class WNDCLASS(ctypes.Structure):
+            _fields_ = [("style", ctypes.c_uint),
+                        ("lpfnWndProc", WNDPROC),
+                        ("cbClsExtra", ctypes.c_int),
+                        ("cbWndExtra", ctypes.c_int),
+                        ("hInstance", wintypes.HINSTANCE),
+                        ("hIcon", wintypes.HICON),
+                        ("hCursor", wintypes.HANDLE),   # wintypes tak punya HCURSOR
+                        ("hbrBackground", wintypes.HBRUSH),
+                        ("lpszMenuName", wintypes.LPCWSTR),
+                        ("lpszClassName", wintypes.LPCWSTR)]
+
+        hinst = kernel32.GetModuleHandleW(None)
+        # jaga referensi: ctypes menyimpan callback di dalam struct
+        self._hk_wc = WNDCLASS(0, wndproc, 0, 0, hinst, None, None, None,
+                               None, CLS)
+        user32.RegisterClassW.argtypes = [ctypes.POINTER(WNDCLASS)]
+        user32.RegisterClassW.restype = wintypes.ATOM
+        if not user32.RegisterClassW(ctypes.byref(self._hk_wc)):
+            if kernel32.GetLastError() != 1410:      # 1410 = class sudah ada
+                return False
+        hwnd = user32.CreateWindowExW(
+            0x0080, CLS, "LifeOS Hotkey", 0,          # WS_EX_TOOLWINDOW
+            0, 0, 0, 0, None, None, hinst, None)
+        if not hwnd:
+            return False
+        self._hk_tid = kernel32.GetCurrentThreadId()   # sebelum hwnd: destroy()
+        self._hk_hwnd = hwnd                            # bisa membacanya kapan saja
+        if not user32.RegisterHotKey(hwnd, HK_ID,
+                                     MOD_ALT | MOD_CTRL | MOD_NOREPEAT, VK_K):
+            user32.DestroyWindow(hwnd)
+            self._hk_hwnd = None
+            self._hk_tid = None
+            return False
+
+        msg = wintypes.MSG()
+        while not self._dead:
+            n = user32.GetMessageW(ctypes.byref(msg), None, 0, 0)
+            if n <= 0:
+                break
+            user32.TranslateMessage(ctypes.byref(msg))
+            user32.DispatchMessageW(ctypes.byref(msg))
+        try:
+            user32.UnregisterHotKey(hwnd, HK_ID)
+            user32.DestroyWindow(hwnd)
+        except Exception:
+            pass
+        self._hk_hwnd = None
+        self._hk_tid = None
+        return True
+
+    def _hk_run(self) -> None:
+        """Entry thread hotkey: RegisterHotKey dulu, kalau gagal polling."""
+        try:
+            if self._hk_register():
+                return
+        except Exception as exc:
+            print(f"[hotkey] RegisterHotKey gagal ({exc}) -> polling")
+        else:
+            print("[hotkey] tak bisa daftar (jendela/kombinasi) -> polling")
+        self._hk_loop()
+
+    # -- ikon tray (pystray) ------------------------------------------- #
+    @staticmethod
+    def _tray_image():
+        """Ikon tray kecil digambar program (tanpa file PNG tambahan)."""
+        from PIL import Image, ImageDraw
+
+        n = 64
+        img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        d.rounded_rectangle((2, 2, n - 3, n - 3), radius=16, fill="#E8562A")
+        d.ellipse((14, 18, 28, 34), fill="#141415")       # mata kiri
+        d.ellipse((36, 18, 50, 34), fill="#141415")       # mata kanan
+        d.polygon([(32, 36), (24, 46), (40, 46)], fill="#141415")   # hidung
+        d.line([(8, 8), (18, 2)], fill="#141415", width=5)          # telinga
+        d.line([(56, 8), (46, 2)], fill="#141415", width=5)
+        return img
+
+    def _tray_start(self) -> None:
+        """Ikon tray supaya asisten tetap bisa dipanggil walau jendela
+        disembunyikan. Pystray opsional: kalau belum terpasang, hotkey saja."""
+        try:
+            import pystray
+        except Exception as exc:
+            print(f"[tray] pystray tidak tersedia ({exc}) — pakai Ctrl+Alt+K")
+            return
+        menu = pystray.Menu(
+            pystray.MenuItem("Buka LifeOS",
+                             lambda: self._act_q.put("show"), default=True),
+            pystray.MenuItem("Overlay kucing",
+                             lambda: self._act_q.put("kucing")),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("Keluar", lambda: self._act_q.put("quit")),
+        )
+        try:
+            self._tray = pystray.Icon("lifeos", self._tray_image(),
+                                      "LifeOS", menu)
+            threading.Thread(target=self._tray.run, daemon=True).start()
+        except Exception as exc:
+            print("[tray] gagal start:", exc)
+            self._tray = None
+
+    def _stop_tray(self) -> None:
+        ic = getattr(self, "_tray", None)
+        if ic is not None:
+            try:
+                ic.stop()
+            except Exception:
+                pass
+            self._tray = None
 
     # -- chat ---------------------------------------------------------- #
     def ask(self) -> None:
@@ -2677,6 +2976,23 @@ class Assistant(tk.Tk):
                 self.say(answer, me=False)
         except queue.Empty:
             pass
+        # aksi dari luar thread: ikon tray & hotkey global (Ctrl+Alt+K)
+        try:
+            while True:
+                act = self._act_q.get_nowait()
+                if act == "show":
+                    self.show_lifeos()
+                elif act == "kucing":
+                    if self.skin != "kucing":
+                        self.set_skin("kucing")
+                    self.show_lifeos()
+                elif act == "quit":
+                    self.quit_app()
+                    return
+        except queue.Empty:
+            pass
+        if self._dead:
+            return
         # overlay kucing: pastikan tetap paling atas (aplikasi lain bisa
         # mencuri WS_EX_TOPMOST) — dicek tiap ~3 detik saja, murah
         self._tm_tick = getattr(self, "_tm_tick", 0) + 1
@@ -2691,4 +3007,10 @@ class Assistant(tk.Tk):
 
 
 if __name__ == "__main__":
-    Assistant().mainloop()
+    _app = Assistant()
+    # ikon tray + hotkey global: jalan setelah jendela siap, dan TIDAK di
+    # __init__ supaya suite verifikasi (yang membangun Assistant) tak
+    # menyalakan thread/pystray tiap kali.
+    _app._tray_start()
+    threading.Thread(target=_app._hk_run, daemon=True).start()
+    _app.mainloop()
