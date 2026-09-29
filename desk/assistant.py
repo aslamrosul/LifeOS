@@ -807,11 +807,13 @@ class Assistant(tk.Tk):
         self._k_scale = scale
         save_kscale(scale)
         self._k_rebuild(keep_pos=True)
+        self._cs_resize()
 
     def _grip_reset(self) -> None:
         self._k_scale = 1.0
         save_kscale(1.0)
         self._k_rebuild(keep_pos=True)
+        self._cs_resize()
 
     # -- menu ukuran (preset 100% / 66% / 33%) ------------------------ #
     def _k_size_menu(self, event: tk.Event | None = None) -> None:
@@ -854,6 +856,7 @@ class Assistant(tk.Tk):
         if self.skin == "kucing":
             # tunggu menu dilepas dulu, baru bangun ulang overlay
             self._later(10, self._k_rebuild)
+        self._cs_resize()          # layar pilih karakter ikut ukuran baru
 
     @staticmethod
     def _pop_menu(m: tk.Menu, x: int, y: int, entries: int) -> None:
@@ -1894,7 +1897,9 @@ class Assistant(tk.Tk):
     # choose-character.png tidak dipakai lagi.
     # Interaksi tetap hit-test kotak piksel, supaya deterministik walau
     # sudut jendela pakai color-key transparan.
-    CS_W, CS_H = 640, 786                      # ukuran jendela select (px)
+    # Ukuran layar = desain di bawah x kscale (ikuti preset ukuran overlay:
+    # 100% / 66% / 33% lewat tombol 📐 / drag grip / baris Settings).
+    CS_W, CS_H = 640, 786                      # desain 100% (px, sebelum x kscale)
     CS_CHARS = ("ironcat", "bunny")
     CS_NAMES = {"ironcat": "Iron Cat", "bunny": "Bunny"}
     CS_ART = {"ironcat": ASSETS / "cat.png", "bunny": ASSETS / "bunny.png"}
@@ -1906,7 +1911,7 @@ class Assistant(tk.Tk):
         "ironcat": (103, 546, 279, 592),
         "bunny":   (361, 546, 537, 592),
     }
-    CS_BOX = {                                 # kotak klik (px)
+    CS_BOX = {                                 # kotak klik (px desain)
         "choose":  (164, 612, 476, 698),
         "close":   (564, 14, 628, 78),
         "prev":    (8, 264, 60, 316),
@@ -1915,6 +1920,44 @@ class Assistant(tk.Tk):
         "bunny":   (326, 168, 572, 608),
     }
     CS_ORDER = ("choose", "close", "prev", "next", "ironcat", "bunny")
+
+    def _cs_scale(self) -> float:
+        """Faktor ukuran layar select — selalu ikut ukuran overlay (kscale)."""
+        try:
+            v = float(getattr(self, "_k_scale", 1.0))
+        except Exception:
+            v = 1.0
+        return round(min(2.2, max(K_MIN_SCALE, v)), 3)
+
+    def _cs_resize(self) -> None:
+        """Ukuran overlay berubah -> layar pilih ikut menyesuaikan (kscale).
+
+        Tidak ada layar select terbuka? Langsung diam (tanpa efek samping).
+        Pilihan yang sedang dibuka dipertahankan.
+        """
+        win = getattr(self, "_cs_win", None)
+        if win is None:
+            return
+        try:
+            if not win.winfo_exists():
+                return
+        except Exception:
+            return
+        sel = getattr(self, "_cs_sel", None)
+        try:
+            self._cs_close()
+        except Exception:
+            return
+        try:
+            self._cs_open()
+        except Exception:
+            return
+        if sel in self.CS_CHARS:
+            self._cs_sel = sel
+            try:
+                self._cs_draw()
+            except Exception:
+                pass
 
     def _cs_open(self) -> None:
         """Buka layar pilih karakter — memilih karakter = ganti tema."""
@@ -1926,7 +1969,20 @@ class Assistant(tk.Tk):
         except Exception:
             pass
         self._cs_win = None
-        w, h = self.CS_W, self.CS_H
+        # ukuran ikut preset ukuran overlay (kscale) + di-clamp biar muat layar
+        s = self._cs_scale()
+        try:
+            smx = ctypes.windll.user32.GetSystemMetrics(0)
+            smy = ctypes.windll.user32.GetSystemMetrics(1)
+        except Exception:
+            smx = smy = 0
+        if smy > 60:
+            s = min(s, round((smy - 60) / self.CS_H, 3))
+        if smx > 60:
+            s = min(s, round((smx - 60) / self.CS_W, 3))
+        self._cs_s = max(K_MIN_SCALE, s)
+        w = max(160, round(self.CS_W * self._cs_s))
+        h = max(220, round(self.CS_H * self._cs_s))
 
         win = tk.Toplevel(self)
         win.overrideredirect(True)
@@ -2011,10 +2067,16 @@ class Assistant(tk.Tk):
                 pass
 
     def _cs_hit(self, x: int, y: int) -> str | None:
-        """Titik piksel -> nama tombol (kotak klik CS_BOX, urut CS_ORDER)."""
+        """Titik piksel -> nama tombol (kotak klik CS_BOX, urut CS_ORDER).
+
+        Kotak disimpan dalam koordinat desain (100%); koordinat piksel event
+        dibagi faktor ukuran `_cs_s` dulu supaya tetap benar di 66% / 33%.
+        """
+        k = getattr(self, "_cs_s", 1.0) or 1.0
+        xd, yd = x / k, y / k
         for name in self.CS_ORDER:
             x0, y0, x1, y1 = self.CS_BOX[name]
-            if x0 <= x <= x1 and y0 <= y <= y1:
+            if x0 <= xd <= x1 and y0 <= yd <= y1:
                 return name
         return None                              # area kosong = drag jendela
 
@@ -2044,7 +2106,8 @@ class Assistant(tk.Tk):
             return
         moved = abs(event.x_root - d[0]) + abs(event.y_root - d[1])
         hit = d[4]
-        if hit is None or moved > 8:
+        tap = 8 * (getattr(self, "_cs_s", 1.0) or 1.0)
+        if hit is None or moved > tap:
             return                               # drag, bukan klik
         if hit == "close":
             self._cs_close()
@@ -2124,12 +2187,14 @@ class Assistant(tk.Tk):
     def _cs_bg(self, cv: tk.Canvas, w: int, h: int) -> None:
         """Latar: panel membulat (sudut transparan), sorot, bintang, bingkai."""
         import random
-        r = 28                                   # sudut jendela
+        k = getattr(self, "_cs_s", 1.0) or 1.0   # faktor ukuran (ikut overlay)
+        lw = max(1, round(2 * k))
+        r = round(28 * k)                        # sudut jendela
         cv.create_rectangle(0, 0, w, h, fill="#141433", outline="")
         # sorot lembut di tengah (elips menyempit ke bawah = gradasi)
-        ccx, ccy = w / 2, 372
+        ccx, ccy = w / 2, 372 * k
         for i in range(9):
-            rad = 300 - i * 24                   # 300 -> 108
+            rad = (300 - i * 24) * k             # 300 -> 108
             cv.create_oval(ccx - rad, ccy - rad, ccx + rad, ccy + rad,
                            fill=self._cs_mix("#181840", "#31316E", i / 8),
                            outline="")
@@ -2141,110 +2206,133 @@ class Assistant(tk.Tk):
                            fill="#141433", outline="")
         rnd = random.Random(7)          # deterministik: selalu sama
         for _ in range(40):
-            sx, sy = rnd.uniform(42, w - 42), rnd.uniform(46, h - 46)
-            rr = rnd.choice((1, 1, 1.5, 2))
+            sx = rnd.uniform(42 * k, w - 42 * k)
+            sy = rnd.uniform(46 * k, h - 46 * k)
+            rr = rnd.choice((1, 1, 1.5, 2)) * k
             cv.create_oval(sx - rr, sy - rr, sx + rr, sy + rr,
                            fill=rnd.choice(("#6E6EA6", "#8A8ACF", "#E8C77A")),
                            outline="")
         # bingkai emas mengikuti sudut membulat
-        cv.create_arc(10, 10, 46, 46, start=90, extent=90, style=tk.ARC,
-                      fill="", outline="#E8C77A", width=2)
-        cv.create_arc(w - 46, 10, w - 10, 46, start=0, extent=90,
-                      style=tk.ARC, fill="", outline="#E8C77A", width=2)
-        cv.create_arc(w - 46, h - 46, w - 10, h - 10, start=270, extent=90,
-                      style=tk.ARC, fill="", outline="#E8C77A", width=2)
-        cv.create_arc(10, h - 46, 46, h - 10, start=180, extent=90,
-                      style=tk.ARC, fill="", outline="#E8C77A", width=2)
-        for a, b in (((28, 10), (w - 28, 10)), ((28, h - 10), (w - 28, h - 10)),
-                     ((10, 28), (10, h - 28)), ((w - 10, 28), (w - 10, h - 28))):
-            cv.create_line(*a, *b, fill="#E8C77A", width=2)
+        g, e = 10 * k, 46 * k
+        cv.create_arc(g, g, e, e, start=90, extent=90, style=tk.ARC,
+                      fill="", outline="#E8C77A", width=lw)
+        cv.create_arc(w - e, g, w - g, e, start=0, extent=90,
+                      style=tk.ARC, fill="", outline="#E8C77A", width=lw)
+        cv.create_arc(w - e, h - e, w - g, h - g, start=270, extent=90,
+                      style=tk.ARC, fill="", outline="#E8C77A", width=lw)
+        cv.create_arc(g, h - e, e, h - g, start=180, extent=90,
+                      style=tk.ARC, fill="", outline="#E8C77A", width=lw)
+        t = 28 * k
+        for a, b in (((t, g), (w - t, g)), ((t, h - g), (w - t, h - g)),
+                     ((g, t), (g, h - t)), ((w - g, t), (w - g, h - t))):
+            cv.create_line(*a, *b, fill="#E8C77A", width=lw)
 
     def _cs_banner(self, cv: tk.Canvas) -> None:
         """Pita judul + permata belah ketupat + sparkle; ✕ di kanan atas."""
-        f14 = ("Segoe UI", 14, "bold")
+        k = getattr(self, "_cs_s", 1.0) or 1.0
+        lw = max(1, round(2 * k))
+        f14 = ("Segoe UI", max(6, round(14 * k)), "bold")
         # ekor pita kiri & kanan (di bawah baris tombol ✕, tak saling tabrak)
         for pts in ((40, 94, 84, 86, 84, 148, 40, 140, 54, 117),
                     (600, 94, 556, 86, 556, 148, 600, 140, 586, 117)):
-            cv.create_polygon(*pts, fill="#C9974A", outline="#F2D08A", width=2)
-        self._cs_rr(cv, 76, 84, 564, 150, 26, fill="#FFF4DE",
-                    outline="#E8C77A", width=3)
-        cv.create_text(320, 117, text="Select Your Character", fill="#6B3A1E",
-                       font=("Segoe UI", 24, "bold"))
-        for cx, cy, s in ((110, 117, 9), (530, 117, 9), (320, 88, 11)):
-            cv.create_polygon(cx, cy - s, cx + s, cy, cx, cy + s, cx - s, cy,
-                              fill="#FF5C9E", outline="#F2D08A", width=2)
-        cv.create_text(96, 60, text="✦", fill="#FFD34E", font=f14)
-        cv.create_text(544, 60, text="✦", fill="#FFD34E", font=f14)
+            cv.create_polygon(*[v * k for v in pts], fill="#C9974A",
+                              outline="#F2D08A", width=lw)
+        self._cs_rr(cv, 76 * k, 84 * k, 564 * k, 150 * k, 26 * k,
+                    fill="#FFF4DE", outline="#E8C77A", width=max(1, round(3 * k)))
+        cv.create_text(320 * k, 117 * k, text="Select Your Character",
+                       fill="#6B3A1E",
+                       font=("Segoe UI", max(6, round(24 * k)), "bold"))
+        for cx, cy, gs in ((110, 117, 9), (530, 117, 9), (320, 88, 11)):
+            cx, cy, gs = cx * k, cy * k, gs * k
+            cv.create_polygon(cx, cy - gs, cx + gs, cy, cx, cy + gs,
+                              cx - gs, cy, fill="#FF5C9E",
+                              outline="#F2D08A", width=lw)
+        cv.create_text(96 * k, 60 * k, text="✦", fill="#FFD34E", font=f14)
+        cv.create_text(544 * k, 60 * k, text="✦", fill="#FFD34E", font=f14)
         # tombol tutup (sudut kanan atas, bebas dari ekor pita)
-        cv.create_oval(570, 21, 626, 77, fill="#07070E", outline="")
-        cv.create_oval(568, 18, 624, 74, fill="#E4485F",
-                       outline="#E8C77A", width=3)
-        cv.create_text(596, 45, text="✕", fill="#FFFFFF",
-                       font=("Segoe UI", 20, "bold"))
+        cv.create_oval(570 * k, 21 * k, 626 * k, 77 * k, fill="#07070E",
+                       outline="")
+        cv.create_oval(568 * k, 18 * k, 624 * k, 74 * k, fill="#E4485F",
+                       outline="#E8C77A", width=max(1, round(3 * k)))
+        cv.create_text(596 * k, 45 * k, text="✕", fill="#FFFFFF",
+                       font=("Segoe UI", max(6, round(20 * k)), "bold"))
 
     def _cs_arrow(self, cv: tk.Canvas, cx: int, cy: int, right: bool) -> None:
-        """Panah belah ketupat kiri/kanan untuk ganti karakter."""
-        s = 26
-        cv.create_polygon(cx, cy - s, cx + s, cy, cx, cy + s, cx - s, cy,
-                          fill="#26264E", outline="#E8C77A", width=2)
+        """Panah belah ketupat kiri/kanan untuk ganti karakter (cx,cy desain)."""
+        k = getattr(self, "_cs_s", 1.0) or 1.0
+        x, y = cx * k, cy * k
+        s = 26 * k
+        cv.create_polygon(x, y - s, x + s, y, x, y + s, x - s, y,
+                          fill="#26264E", outline="#E8C77A",
+                          width=max(1, round(2 * k)))
         if right:
-            cv.create_polygon(cx - 6, cy - 11, cx + 9, cy, cx - 6, cy + 11,
+            cv.create_polygon(x - 6 * k, y - 11 * k, x + 9 * k, y,
+                              x - 6 * k, y + 11 * k,
                               fill="#FF7BB0", outline="")
         else:
-            cv.create_polygon(cx + 6, cy - 11, cx - 9, cy, cx + 6, cy + 11,
+            cv.create_polygon(x + 6 * k, y - 11 * k, x - 9 * k, y,
+                              x + 6 * k, y + 11 * k,
                               fill="#FF7BB0", outline="")
 
     def _cs_card(self, cv: tk.Canvas, name: str, selected: bool) -> None:
         """Satu kartu karakter: bingkai, podium batu-emas, foto, piringan nama."""
-        x0, y0, x1, y1 = self.CS_CARD[name]
+        k = getattr(self, "_cs_s", 1.0) or 1.0
+        bx0, by0, bx1, by1 = self.CS_CARD[name]
+        x0, y0, x1, y1 = (bx0 * k, by0 * k, bx1 * k, by1 * k)
         cx = (x0 + x1) / 2
         sel = "#FF7BB0" if selected else "#E8C77A"
-        self._cs_rr(cv, x0 + 4, y0 + 6, x1 + 4, y1 + 6, 20,
+        wsel = max(1, round((3 if selected else 2) * k))
+        self._cs_rr(cv, x0 + 4 * k, y0 + 6 * k, x1 + 4 * k, y1 + 6 * k, 20 * k,
                     fill="#07070E", outline="")
-        self._cs_rr(cv, x0, y0, x1, y1, 20,
+        self._cs_rr(cv, x0, y0, x1, y1, 20 * k,
                     fill="#232352" if selected else "#1B1B3C",
-                    outline=sel, width=3 if selected else 2)
-        self._cs_rr(cv, x0 + 8, y0 + 8, x1 - 8, y1 - 8, 14,
+                    outline=sel, width=wsel)
+        self._cs_rr(cv, x0 + 8 * k, y0 + 8 * k, x1 - 8 * k, y1 - 8 * k, 14 * k,
                     fill="#15152F", outline="#3A3A6E")
         # podium batu-emas (3 lapis elips bertingkat)
-        cv.create_oval(cx - 94, 456, cx + 94, 500, fill="#C9974A",
-                       outline="#F2D08A", width=2)
-        cv.create_oval(cx - 84, 446, cx + 84, 486, fill="#E8C77A",
-                       outline="#F2D08A", width=2)
-        cv.create_oval(cx - 74, 438, cx + 74, 472, fill="#FFF0C4",
-                       outline="#C9974A", width=2)
+        lw2 = max(1, round(2 * k))
+        cv.create_oval(cx - 94 * k, 456 * k, cx + 94 * k, 500 * k,
+                       fill="#C9974A", outline="#F2D08A", width=lw2)
+        cv.create_oval(cx - 84 * k, 446 * k, cx + 84 * k, 486 * k,
+                       fill="#E8C77A", outline="#F2D08A", width=lw2)
+        cv.create_oval(cx - 74 * k, 438 * k, cx + 74 * k, 472 * k,
+                       fill="#FFF0C4", outline="#C9974A", width=lw2)
         # karakter — satu-satunya gambar (cat.png / bunny.png), kaki di podium
-        size = 232 if selected else 196
+        size = max(1, round((232 if selected else 196) * k))
         photo = self._cs_photo(name, size)
         if photo is not None:
-            cv.create_image(cx, 452 - size / 2, image=photo,
+            cv.create_image(cx, 452 * k - size / 2, image=photo,
                             tags=("photo", name))
             if selected:
                 self._cs_img = photo             # rujukan kuat utk yg aktif
         # piringan nama
-        px0, py0, px1, py1 = self.CS_PLATE[name]
-        self._cs_rr(cv, px0, py0, px1, py1, 16, fill="#FFF4DE",
-                    outline=sel, width=3 if selected else 2)
+        pp0, pq0, pp1, pq1 = self.CS_PLATE[name]
+        px0, py0, px1, py1 = pp0 * k, pq0 * k, pp1 * k, pq1 * k
+        self._cs_rr(cv, px0, py0, px1, py1, 16 * k, fill="#FFF4DE",
+                    outline=sel, width=wsel)
         cv.create_text((px0 + px1) / 2, (py0 + py1) / 2,
                        text=self.CS_NAMES[name], fill="#5B3A20",
-                       font=("Segoe UI", 15, "bold"))
+                       font=("Segoe UI", max(6, round(15 * k)), "bold"))
 
     def _cs_choose_btn(self, cv: tk.Canvas) -> None:
         """Tombol Choose besar + teks petunjuk pintasan keyboard."""
-        f26 = ("Segoe UI", 26, "bold")
-        self._cs_rr(cv, 168, 622, 472, 700, 36, fill="#07070E", outline="")
-        self._cs_rr(cv, 168, 616, 472, 694, 36, fill="#E4485F",
-                    outline="#E8C77A", width=3)
-        self._cs_rr(cv, 176, 624, 464, 686, 30, outline="#FF9AB8", width=1)
-        cv.create_text(320, 659, text="Choose", fill="#7A1024", font=f26)
-        cv.create_text(320, 655, text="Choose", fill="#FFFFFF", font=f26)
-        cv.create_text(142, 634, text="✦", fill="#FFD34E",
-                       font=("Segoe UI", 14, "bold"))
-        cv.create_text(498, 634, text="✦", fill="#FFD34E",
-                       font=("Segoe UI", 14, "bold"))
-        cv.create_text(320, 732,
+        k = getattr(self, "_cs_s", 1.0) or 1.0
+        f26 = ("Segoe UI", max(6, round(26 * k)), "bold")
+        self._cs_rr(cv, 168 * k, 622 * k, 472 * k, 700 * k, 36 * k,
+                    fill="#07070E", outline="")
+        self._cs_rr(cv, 168 * k, 616 * k, 472 * k, 694 * k, 36 * k,
+                    fill="#E4485F", outline="#E8C77A", width=max(1, round(3 * k)))
+        self._cs_rr(cv, 176 * k, 624 * k, 464 * k, 686 * k, 30 * k,
+                    outline="#FF9AB8", width=1)
+        cv.create_text(320 * k, 659 * k, text="Choose", fill="#7A1024", font=f26)
+        cv.create_text(320 * k, 655 * k, text="Choose", fill="#FFFFFF", font=f26)
+        f14 = ("Segoe UI", max(6, round(14 * k)), "bold")
+        cv.create_text(142 * k, 634 * k, text="✦", fill="#FFD34E", font=f14)
+        cv.create_text(498 * k, 634 * k, text="✦", fill="#FFD34E", font=f14)
+        cv.create_text(320 * k, 732 * k,
                        text="← → ganti karakter  ·  Enter pilih  ·  Esc tutup",
-                       fill="#8A8ACF", font=("Segoe UI", 11))
+                       fill="#8A8ACF",
+                       font=("Segoe UI", max(6, round(11 * k))))
 
     def _cs_draw(self) -> None:
         """Gambar ulang seluruh layar select dari nol (lalu glow pilihan)."""
@@ -2264,7 +2352,8 @@ class Assistant(tk.Tk):
                 self._cs_card(cv, name, name == self._cs_sel)
             self._cs_choose_btn(cv)
             if self._cs_img is None:             # jaga-jaga bila foto gagal
-                self._cs_img = self._cs_photo(self._cs_sel, 232)
+                self._cs_img = self._cs_photo(
+                    self._cs_sel, max(1, round(232 * (self._cs_s or 1.0))))
         except Exception:
             import traceback
             traceback.print_exc()                # gagambar: tunjukkan sebabnya
@@ -2289,15 +2378,18 @@ class Assistant(tk.Tk):
                     pass
             self._cs_spark_job = None
             cv.delete("spark")             # sisa percikan lama (klik cepat)
+            k = getattr(self, "_cs_s", 1.0) or 1.0
             x0, y0, x1, y1 = self.CS_PLATE.get(
                 self._cs_sel, self.CS_PLATE["ironcat"])
+            x0, y0, x1, y1 = x0 * k, y0 * k, x1 * k, y1 * k
             cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
             cols = ("#FFE66D", "#FF7BB0", "#FFD34E", "#FFFFFF")
             self._cs_sparks = []
-            for k in range(8):
-                a = k * (math.pi / 4) + 0.35
-                pid = cv.create_text(cx, cy, text="✦", fill=cols[k % 4],
-                                     font=("Segoe UI", max(8, int(11 * SCALE)),
+            for kk in range(8):
+                a = kk * (math.pi / 4) + 0.35
+                pid = cv.create_text(cx, cy, text="✦", fill=cols[kk % 4],
+                                     font=("Segoe UI",
+                                           max(8, int(11 * SCALE * k)),
                                            "bold"),
                                      tags="spark")
                 self._cs_sparks.append((pid, math.cos(a), math.sin(a)))
@@ -2319,8 +2411,9 @@ class Assistant(tk.Tk):
         self._cs_spark_i = getattr(self, "_cs_spark_i", 0) + 1
         step = self._cs_spark_i
         try:
+            k = getattr(self, "_cs_s", 1.0) or 1.0
             for pid, vx, vy in sparks:
-                cv.move(pid, vx * 10, vy * 10)
+                cv.move(pid, vx * 10 * k, vy * 10 * k)
                 if step >= 3:
                     cv.itemconfig(pid, text="✧")
                 if step >= 6:
@@ -2348,18 +2441,24 @@ class Assistant(tk.Tk):
                 return
             cv.delete("glow")
             on = self._cs_pulse
-            x0, y0, x1, y1 = self.CS_CARD.get(self._cs_sel,
-                                              self.CS_CARD["ironcat"])
-            cv.create_rectangle(x0 - 4, y0 - 4, x1 + 4, y1 + 4,
+            k = getattr(self, "_cs_s", 1.0) or 1.0
+            bx0, by0, bx1, by1 = self.CS_CARD.get(self._cs_sel,
+                                                  self.CS_CARD["ironcat"])
+            x0, y0, x1, y1 = bx0 * k, by0 * k, bx1 * k, by1 * k
+            cv.create_rectangle(x0 - 4 * k, y0 - 4 * k, x1 + 4 * k, y1 + 4 * k,
                                 outline="#FFD34E" if on else "#F2B705",
-                                width=3 if on else 2, tags="glow")
-            cv.create_rectangle(x0 - 9, y0 - 9, x1 + 9, y1 + 9,
+                                width=max(1, round((3 if on else 2) * k)),
+                                tags="glow")
+            cv.create_rectangle(x0 - 9 * k, y0 - 9 * k, x1 + 9 * k, y1 + 9 * k,
                                 outline="#FF7BB0" if on else "#E8478F",
-                                width=1, dash=(5, 4), tags="glow")
+                                width=1, dash=(max(2, round(5 * k)),
+                                               max(2, round(4 * k))),
+                                tags="glow")
             for sx, sy in ((x0, y0), (x1, y0), (x0, y1), (x1, y1)):
                 cv.create_text(sx, sy, text="✦" if on else "✧",
                                fill="#FFE66D" if on else "#FFF3B0",
-                               font=("Segoe UI", int(13 * SCALE), "bold"),
+                               font=("Segoe UI", max(6, int(13 * SCALE * k)),
+                                     "bold"),
                                tags="glow")
         except Exception:
             self._cs_job = None
