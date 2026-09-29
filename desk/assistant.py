@@ -182,20 +182,38 @@ DEFAULT_THEME = {
     "avatar": "",                # foto profil ("" = cat.png)
     "idle": "",                  # gif overlay ("" = iron_cat_idle.gif)
     "greet": "Halo!\nAku Iron Cat, siap bantu\nkamu hari ini! ✨",
+    # bubble sapaan sidebar (digambar kode, bukan bagian wallpaper)
+    "greet_bg": "#FFFFFF",       # latar bubble sapaan
+    "greet_bd": "#F0DFCF",       # tepi bubble sapaan
+    "greet_fg": "#5A3B2E",       # teks bubble sapaan
+    # kartu "☀️ Motivasi Hari Ini" di dasar sidebar
+    "mot": "“Sedikit demi sedikit,\nsetiap hari, tetap maju.”",
+    "mot_bg": "#FFF9F2",         # latar kartu motivasi
+    "mot_bd": "#F0DFCF",         # tepi kartu motivasi
+    "mot_fg": "#7A5B45",         # teks motivasi
 }
 THEME: dict = dict(DEFAULT_THEME)   # diisi load_theme() saat start
 ACCENT = DEFAULT_THEME["accent"]    # aksen aktif (dipakai widget aplikasi)
 GREET = DEFAULT_THEME["greet"]      # teks sapaan sidebar
 
+# preset Bunny: SIDEBAR WARNA POLOS (seperti Iron Cat) — bukan wallpaper
+# desain; teks sapaan & kartu motivasi digambar kode dengan warna pink bunny.
 BUNNY = {
     "preset": "bunny",
     "accent": "#E8478F",
     "side": "#FDEAF2",
     "chat": "#131319",
-    "side_img": str(ASSETS / "backrgound-expand-bunny.png"),
+    "side_img": "",
     "avatar": str(ASSETS / "bunny.png"),
     "idle": str(ASSETS / "bunny_idle.gif"),
     "greet": "Halo!\nAku Bunny, siap bantu\nkamu hari ini! ✨",
+    "greet_bg": "#FFFFFF",
+    "greet_bd": "#F9CFE0",
+    "greet_fg": "#8A2A57",
+    "mot": "“Sedikit demi sedikit,\nsetiap hari, tetap maju.”",
+    "mot_bg": "#FFF0F7",
+    "mot_bd": "#F9CFE0",
+    "mot_fg": "#8E3F66",
 }
 # wallpaper "desain" = gambar sidebar buatan (tinggi >= 2.3x lebar) yang
 # sudah membawa judul/sapaan/foto di dalamnya -> widget asli disembunyikan
@@ -1075,14 +1093,17 @@ class Assistant(tk.Tk):
         card.pack(side=tk.BOTTOM, padx=int(18 * S),
                   pady=(int(8 * S), 0 if self._ap_design else int(10 * S)))
         self._oval_rect(card, 0, 0, cw, card_h, int(14 * S),
-                        fill="#FFF9F2", outline="#F0DFCF", width=1.5)
+                        fill=THEME.get("mot_bg") or "#FFF9F2",
+                        outline=THEME.get("mot_bd") or "#F0DFCF", width=1.5)
         card.create_text(int(14 * S), int(16 * S), text="☀️ Motivasi Hari Ini",
                          anchor="w", font=("Segoe UI", int(9 * S), "bold"),
                          fill=ACCENT)
         card.create_text(int(14 * S), int(54 * S),
-                         text="“Sedikit demi sedikit,\nsetiap hari, "
+                         text=THEME.get("mot") or
+                              "“Sedikit demi sedikit,\nsetiap hari, "
                               "tetap maju.”", anchor="w", justify=tk.LEFT,
-                         font=("Comic Sans MS", int(8 * S)), fill="#7A5B45")
+                         font=("Comic Sans MS", int(8 * S)),
+                         fill=THEME.get("mot_fg") or "#7A5B45")
         av = self._avatar(int(32 * S))
         if av is not None:
             card.create_image(cw - int(28 * S), card_h - int(20 * S),
@@ -1122,13 +1143,16 @@ class Assistant(tk.Tk):
         gc.pack(padx=int(20 * S), pady=(int(8 * S), 0))
         self._wallpart(gc)
         if not self._ap_design:
+            g_bg = THEME.get("greet_bg") or "#FFFFFF"
+            g_bd = THEME.get("greet_bd") or "#F0DFCF"
+            g_fg = THEME.get("greet_fg") or "#5A3B2E"
             self._oval_rect(gc, 2, 2, gw + 2, gh + 2, int(16 * S),
-                            fill="#FFFFFF", outline="#F0DFCF", width=1.5)
+                            fill=g_bg, outline=g_bd, width=1.5)
             gc.create_polygon(int(16 * S), gh - 2, int(24 * S), gh + 12,
-                              int(40 * S), gh - 2, fill="#FFFFFF",
-                              outline="#F0DFCF", width=1.5, smooth=True)
+                              int(40 * S), gh - 2, fill=g_bg,
+                              outline=g_bd, width=1.5, smooth=True)
             gc.create_text(gw / 2 + 2, gh / 2 + 2, text="\n".join(glines),
-                           font=greet_font, fill="#5A3B2E", justify=tk.CENTER)
+                           font=greet_font, fill=g_fg, justify=tk.CENTER)
 
         # karakter besar (cat.png / tema: bunny.png / upload user)
         cat_w = side_w - int(110 * S)   # ruang untuk 5 menu + kartu bawah
@@ -1353,7 +1377,9 @@ class Assistant(tk.Tk):
             # selalu diturunkan paling bawah oleh _ap_wall_paint, jadi alas
             # ini menutupinya dan teks tetap kontras.
             self._oval_rect(c, 0, 0, nav_w, nav_h, int(12 * S),
-                            fill="#FFF9F2", outline="#F0DFCF", width=1.5)
+                            fill=THEME.get("greet_bg") or "#FFFFFF",
+                            outline=THEME.get("greet_bd") or "#F0DFCF",
+                            width=1.5)
         c.create_text(int(16 * S), nav_h / 2, text=icon,
                       font=("Segoe UI Emoji", int(10 * S)), anchor="w")
         c.create_text(int(44 * S), nav_h / 2, text=label, anchor="w",
@@ -1602,6 +1628,26 @@ class Assistant(tk.Tk):
         btn(b8, "📤 Upload GIF…", lambda: self._theme_pick(
             "idle", (("GIF", "*.gif"), ("Semua file", "*.*"))))
 
+        b9 = row("Teks sapaan (bubble \"Halo! ...\")")
+        btn(b9, "✏️ Teks sapaan…", lambda: self._theme_ask_text(
+            "greet", "Teks sapaan sidebar"))
+        btn(b9, "🎨 Latar bubble…", lambda: self._theme_pick_color(
+            "greet_bg", "Warna latar bubble sapaan"))
+        btn(b9, "🎨 Tepi bubble…", lambda: self._theme_pick_color(
+            "greet_bd", "Warna tepi bubble sapaan"))
+        btn(b9, "🎨 Teks bubble…", lambda: self._theme_pick_color(
+            "greet_fg", "Warna teks bubble sapaan"))
+
+        b10 = row("Kartu ☀️ Motivasi Hari Ini")
+        btn(b10, "✏️ Teks motivasi…", lambda: self._theme_ask_text(
+            "mot", "Teks motivasi hari ini"))
+        btn(b10, "🎨 Latar kartu…", lambda: self._theme_pick_color(
+            "mot_bg", "Warna latar kartu motivasi"))
+        btn(b10, "🎨 Tepi kartu…", lambda: self._theme_pick_color(
+            "mot_bd", "Warna tepi kartu motivasi"))
+        btn(b10, "🎨 Teks motivasi…", lambda: self._theme_pick_color(
+            "mot_fg", "Warna teks motivasi"))
+
         self._ap_theme_lbl = tk.Label(
             fr,
             text=f"Aksen {THEME['accent']}  ·  panel {THEME['chat']}  ·  "
@@ -1823,6 +1869,20 @@ class Assistant(tk.Tk):
                                     title=title, parent=self)
         if res and res[1]:
             self._theme_set(key, res[1])
+
+    def _theme_ask_text(self, key: str, title: str) -> None:
+        """Edit teks tema (sapaan / motivasi) lewat dialog input."""
+        from tkinter import simpledialog
+        cur = (THEME.get(key) or "").replace("\n", "\\n")
+        res = simpledialog.askstring(title,
+                                     "Teks (gunakan \\n untuk baris baru):",
+                                     initialvalue=cur,
+                                     parent=self)
+        if res is None:
+            return
+        res = res.replace("\\n", "\n").strip()
+        if res:
+            self._theme_set(key, res)
 
     # -- layar pilih karakter (gaya game) ------------------------------- #
     # Artwork: assets/choose-character.png (1132x1390, latar transparan).
