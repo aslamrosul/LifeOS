@@ -259,6 +259,28 @@ def recent(limit: int = 60) -> list[dict]:
     )
 
 
+def current() -> dict | None:
+    """Jendela yang sedang aktif, dibaca dari SQLite (aman lintas proses).
+
+    Thread perekam hanya jalan di proses daemon; otak sering dipanggil dari
+    proses assistant/Telegram yang tidak punya thread itu, sehingga
+    `recorder._cur_key` kosong di sana dan `now` ikut hilang. Baris segmen
+    yang sedang berjalan tetap diperpanjang heartbeat tiap HEARTBEAT_SEC,
+    jadi cukup ambil baris terakhir yang `end_at`-nya masih segar.
+    """
+    now = time.time()
+    grace = HEARTBEAT_SEC + max(15, 3 * int(config.get("focus.interval_sec", 5) or 5))
+    row = get_db().query_one(
+        "SELECT proc, title, start_at FROM focus "
+        "WHERE end_at >= ? ORDER BY start_at DESC LIMIT 1",
+        (now - grace,),
+    )
+    if not row:
+        return None
+    return {"proc": row["proc"], "title": row["title"],
+            "since": float(row["start_at"] or 0)}
+
+
 def stats() -> dict:
     """Ringkasan untuk dashboard/CLI (semua angka murah: SQLite)."""
     db = get_db()
@@ -273,6 +295,8 @@ def stats() -> dict:
     ) or {}
     top = summary(since, now, group="proc")[:5]
     cur = recorder._cur_key
+    now_ctx = ({"proc": cur[0], "title": cur[1],
+                "since": recorder._cur_start} if cur else current())
     return {
         "enabled": bool(config.get("focus.enabled", True)),
         "running": recorder.running,
@@ -283,9 +307,7 @@ def stats() -> dict:
             "seconds": int(agg.get("sec") or 0),
             "top": [{"proc": r["proc"], "seconds": int(r["sec"] or 0)} for r in top],
         },
-        "now": {
-            "proc": cur[0], "title": cur[1], "since": recorder._cur_start,
-        } if cur else None,
+        "now": now_ctx,
     }
 
 

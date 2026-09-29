@@ -590,7 +590,12 @@ class Assistant(tk.Tk):
         self._k_bubble_budget = cat_y - int(8 * S)
         self._k_maxw = int(w * 0.66)
         self._k_pad_l = int(14 * S)
-        self._k_y0 = int(44 * S)        # di bawah baris tombol melayang
+        # Panggung mulai DI BAWAH baris tombol melayang (12S + 24S = 36S,
+        # + jarak 8S). Dulu panggung mulai di y=0 sehingga begitu chat
+        # panjang dan digulir, bubble lama ikut naik ke baris tombol
+        # ✕ ⛶ – 🎨 📐 🎭 dan tembus ke baliknya (bug yang dilaporkan).
+        self._k_top = int(44 * S)
+        self._k_y0 = int(6 * S)         # padding atas DALAM panggung
 
         # lapisan dasar (tempat drag)
         base = tk.Canvas(self, bg=KEY, highlightthickness=0, width=w, height=h)
@@ -616,12 +621,14 @@ class Assistant(tk.Tk):
             self._gif_label.place(x=w // 2, y=cat_y + cat // 2,
                                   anchor="center")
 
-        # panggung bubble (kiri-atas) — hanya sampai batas atas kucing.
+        # panggung bubble (kiri-atas) — hanya sampai batas atas kucing, dan
+        # mulai di bawah baris tombol melayang (lihat _k_top).
         # yscrollincrement + roda mouse = chat di atas kepala bisa digulir.
+        stage_h = max(int(60 * S), cat_y - self._k_top)
         self._k_stage = tk.Canvas(self, bg=KEY, highlightthickness=0,
-                                  width=w, height=cat_y,
+                                  width=w, height=stage_h,
                                   yscrollincrement=max(8, int(20 * S)))
-        self._k_stage.place(x=0, y=0, width=w, height=cat_y)
+        self._k_stage.place(x=0, y=self._k_top, width=w, height=stage_h)
         self._k_stage.bind("<ButtonPress-1>", self._drag_start)
         self._k_stage.bind("<B1-Motion>", self._drag_move)
         self._k_stage.bind("<MouseWheel>", self._k_wheel)
@@ -1311,6 +1318,13 @@ class Assistant(tk.Tk):
         if active:
             self._oval_rect(c, 0, 0, nav_w, nav_h, int(12 * S),
                             fill=AP_SIDE_ACT, outline="")
+        elif THEME.get("side_img"):
+            # Ada wallpaper: label gelap di atas artwork (mis. badan bunny)
+            # nyaris tak terbaca. Kasih alas kartu solid — irisan wallpaper
+            # selalu diturunkan paling bawah oleh _ap_wall_paint, jadi alas
+            # ini menutupinya dan teks tetap kontras.
+            self._oval_rect(c, 0, 0, nav_w, nav_h, int(12 * S),
+                            fill="#FFF9F2", outline="#F0DFCF", width=1.5)
         c.create_text(int(16 * S), nav_h / 2, text=icon,
                       font=("Segoe UI Emoji", int(10 * S)), anchor="w")
         c.create_text(int(44 * S), nav_h / 2, text=label, anchor="w",

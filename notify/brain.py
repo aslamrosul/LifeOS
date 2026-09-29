@@ -47,11 +47,14 @@ REMIND_RE = re.compile(
 
 # Pertanyaan tentang kegiatan/kerjaan -> sertakan ringkasan perekam fokus
 # hari ini ke MEMORI, supaya jawaban LLM dari data nyata (bukan karangan).
+# Ditulis LONGGAR (substring, tanpa \b) supaya typo pengguna seperti
+# "skarang"/"lgi" dan kata berimbuh seperti "mengerjakan" tetap kena —
+# dulu regex-nya ketat sehingga fokus tidak pernah ikut dan otak jawab
+# dari ingatan lama ("Dari yang aku ingat..." -> basi).
 ACTIVITY_RE = re.compile(
-    r"(?:\b(?:task|tugas|aktivitas|kegiatan|kerjaan|kerja|fokus|terekam|"
-    r"rekam|ngapain|ngobrol apa|buka apa|aplikasi)\b|"
-    r"apa yang (?:aku|saya) (?:kerjakan|lakukan)|"
-    r"(?:saya|aku) lagi)",
+    r"(?:erja|tugas|aktif|aktivit|kegiat|fokus|terekam|rekam|ngapain"
+    r"|ngobrol|buka|lagi|lgi|skarang|sekarang|skrg|sedang|aplikasi|tab\b"
+    r"|chat|whatsapp|telegram|chrome|opencode|pake|pakai|apa yang|ngobrol apa)",
     re.IGNORECASE,
 )
 
@@ -59,6 +62,11 @@ SYSTEM = (
     "Kamu LifeOS, asisten pribadi yang santai, singkat, dan berbahasa Indonesia. "
     "Kamu punya MEMORI berisi catatan harian dan insight pemilik — gunakan untuk menjawab "
     "seolah kamu mengingat percakapan sebelumnya. Jawab ringkas (maks 5 kalimat) karena ini chat Telegram. "
+    "MEMORI bisa diawali blok [AKTIVITAS ...]: itu data LANGSUNG perekam fokus "
+    "(aplikasi + judul jendela + 'lagi fokus sekarang'). Untuk pertanyaan "
+    "lagi ngapain/buka apa/mengerjakan apa/jam berapa lalu di apa, jawab dari blok itu "
+    "lebih dulu — bukan dari catatan harian lama; sebut judul jendelanya apa adanya. "
+    "Kalau blok itu bilang perekam nonaktif, bilang jujur. "
     "Kalau tidak tahu, bilang tidak tahu. Jangan mengarang jadwal, nama, atau angka."
 )
 
@@ -310,11 +318,12 @@ def chat(text: str) -> str:
         record = task_mod.add(clean, source="telegram", kind="reminder")
         return f"✅ Siap, kuingat.\n\n*{html.escape(record['title'])}*"
 
+    # blok fokus DULU di depan: kalau di belakang, model lebih percaya
+    # catatan harian lama ("Dari riwayat terakhir...") dan fokus terabaikan.
+    act = _focus_snippet() if ACTIVITY_RE.search(clean) else ""
     memory = _memory_snippet()
-    if ACTIVITY_RE.search(clean):
-        act = _focus_snippet()
-        if act:
-            memory = f"{memory}\n{act}" if memory else act
+    if act:
+        memory = f"{act}\n\n{memory}" if memory else act
     try:
         answer = _llm(clean, memory)
     except Exception as exc:
