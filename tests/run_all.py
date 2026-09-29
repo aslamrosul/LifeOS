@@ -24,10 +24,19 @@ import subprocess
 import sys
 from pathlib import Path
 
+# Windows (CI maupun lokal) memakai cp1252 sebagai encoding stdout; emoji
+# pada keluaran suite membuat print() melempar UnicodeEncodeError.
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 STATE_DIR = Path.home() / ".lifeos"
 STATE_FILES = ("theme.json", "skin.txt", "kscale.txt", "model.txt")
+OUT_DIR = HERE / "_out"          # log keluaran per suite (di-gitignore)
 
 # (nama, butuh tidak ada asisten yang jalan)
 SUITES = [
@@ -107,8 +116,9 @@ def summarize(out: str):
 def baseline_state() -> None:
     """Tulis state awal yang sama untuk tiap suite (deterministik, CI maupun lokal)."""
     try:
-        if str(ROOT / "desk") not in sys.path:
-            sys.path.insert(0, str(ROOT / "desk"))
+        for p in (str(ROOT), str(ROOT / "desk")):
+            if p not in sys.path:
+                sys.path.insert(0, p)
         import assistant as A                     # noqa: WPS433 (impor di fungsi)
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         (STATE_DIR / "skin.txt").write_text("kucing", encoding="utf-8")
@@ -177,6 +187,11 @@ def main() -> int:
                                capture_output=True, text=True,
                                encoding="utf-8", errors="replace", env=env)
             out = (p.stdout or "") + (p.stderr or "")
+            try:                      # simpan log penuh (debug gagal di CI)
+                OUT_DIR.mkdir(parents=True, exist_ok=True)
+                (OUT_DIR / f"{name}.log").write_text(out, encoding="utf-8")
+            except Exception:
+                pass
             sm = summarize(out)
             if sm:
                 totals[0] += sm[0]
@@ -185,6 +200,8 @@ def main() -> int:
             status = "OK" if ok else "GAGAL"
             detail = (f"{sm[0]} pass, {sm[1]} fail" if sm else
                       (f"exit {p.returncode}" if not ok else "exit 0"))
+            if not ok:
+                detail += f"  (log: tests/_out/{name}.log)"
             rows.append((name, status, detail, "", ""))
             if not ok:
                 print(f"--- {name} (tail) ---")

@@ -41,5 +41,8 @@ jobs:
       - name: Pindai rahasia yang mau masuk repo
         run: python tests/secret_scan.py
 
+      - name: Info layar runner (diagnosa bila suite ukuran gagal)
+        run: python -c "import ctypes,sys; u=ctypes.windll.user32; print('layar:', u.GetSystemMetrics(0), 'x', u.GetSystemMetrics(1)); print('python:', sys.version.split()[0])"
+
       - name: Jalankan suite verifikasi
         run: python tests/run_all.py --ci
