@@ -23,7 +23,8 @@ detailnya ada di `git log`.
   berubah, di-clamp supaya selalu muat layar.
 - **Kustom tema**: preset Bunny, wallpaper sidebar, foto profil, idle GIF,
   bubble sapaan & kartu motivasi (warna/teks) — semuanya di `theme.json`.
-- **Hotkey global `Ctrl+Alt+K`** + ikon tray (sembunyikan/tampilkan, keluar).
+- **Hotkey global `Ctrl+Alt+K`** (memanggil/menaikkan asisten) + ikon tray
+  (Buka LifeOS, Overlay kucing, Keluar).
 - **`lifeos backup` / `lifeos restore`** — cadangkan `~/.lifeos` (DB lewat API
   backup SQLite, WAL/SHM dibersihkan) ke zip; `secrets.json` hanya ikut kalau
   `--with-secrets`; restore menolak selama daemon hidup dan membuat cadangan

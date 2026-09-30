@@ -51,7 +51,7 @@ atau `Ctrl+Alt+K`.
 | `🎭` | layar pilih karakter |
 | `📱` | buka Telegram (skin komik) |
 | grip ▨ kanan-bawah | seret = ubah ukuran (tersimpan), klik ganda = reset 100% |
-| `Ctrl+Alt+K` | global: sembunyikan / tampilkan kembali |
+| `Ctrl+Alt+K` | global: **panggil** asisten (munculkan & diangkat ke depan) — bukan toggle; menyembunyikan lewat `✕` / `–` atau menu tray |
 
 Di skin **aplikasi**, pemilih karakter ada di sidebar: **🎮 Pilih Karakter**.
 
@@ -133,7 +133,9 @@ Modul di `desk/` diimpor sebagai paket datar (`from uikit import ...`) karena
 - **Cadangan**: kalau kombinasi sudah terpegang proses lain, jatuh ke polling
   tiap 50 ms lewat `GetAsyncKeyState`.
 - **Tray**: `pystray` opsional — kalau tidak terpasang, asisten tetap jalan
-  dan hotkey tetap berfungsi.
+  dan hotkey tetap berfungsi. Menunya cuma **Buka LifeOS** (klik ganda),
+  **Overlay kucing**, dan **Keluar**; menyembunyikan hanya lewat `✕` / `–`
+  di jendela, memanggilnya lewat tray atau `Ctrl+Alt+K`.
 
 ---
 
