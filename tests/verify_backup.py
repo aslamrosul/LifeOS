@@ -134,7 +134,7 @@ if ada_daemon:
     check("data tak tersentuh saat ditolak",
           (HOME / "skin.txt").read_text(encoding="utf-8") == "RUSAK")
 else:
-    print(f"SKIP  restore ditolak saat daemon hidup (mesin ini tanpa daemon)")
+    print("SKIP  restore ditolak saat daemon hidup (mesin ini tanpa daemon)")
     check("restore jalan langsung tanpa --force (tanpa daemon)",
           r.returncode == 0, (r.stdout + r.stderr).strip()[:200])
 

@@ -18,7 +18,6 @@ _sys.path.insert(0, str(ROOT))
 import re
 import sys
 import time
-import tkinter as tk
 
 sys.path.insert(0, str(ROOT / "desk"))
 import assistant as A  # noqa: E402

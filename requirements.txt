@@ -10,3 +10,7 @@
 # Pasang:   python -m pip install -r requirements.txt
 Pillow>=10.0
 pystray>=0.19
+
+# Hanya untuk CI / pengembangan: memastikan tak ada nama tak terdefinisi
+# (typo variabel) setelah berkas dipecah jadi modul.
+pyflakes>=4.0

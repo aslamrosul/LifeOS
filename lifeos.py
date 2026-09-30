@@ -238,7 +238,7 @@ def cmd_status(args) -> int:
 
     bot = get_bot()
     print(
-        f"  Telegram           : "
+        "  Telegram           : "
         + (f"{GREEN}aktif{RESET}" if bot.configured else f"{YELLOW}belum dikonfigurasi{RESET}")
     )
     print()
@@ -529,7 +529,8 @@ def cmd_sessions(args) -> int:
     if args.agent:
         records = [r.to_row() for r in read_agent_sessions(args.agent, args.limit)]
     else:
-        records = [rec for group in read_all(args.limit).values() for rec in rec]
+        records = [rec.to_row()
+                   for group in read_all(args.limit).values() for rec in group]
         records.sort(key=lambda r: r.get("updated_at") or 0, reverse=True)
         records = records[: args.limit]
 
@@ -566,7 +567,6 @@ def cmd_repos(args) -> int:
 
 
 def cmd_note(args) -> int:
-    from core.vault import get_vault
     from modules import insights
 
     text = " ".join(args.text).strip()
@@ -852,7 +852,7 @@ def cmd_serve(args) -> int:
 
     focus_on = focus_mod.start()
     print(
-        f"  Pencatat aktivitas : "
+        "  Pencatat aktivitas : "
         + (f"{GREEN}aktif{RESET}" if focus_on else f"{YELLOW}mati{RESET}")
     )
 

@@ -38,6 +38,11 @@ jobs:
       - name: Kompilasi semua .py (deteksi syntax error)
         run: python -m compileall -q lifeos.py desk agents core modules notify capture dashboard tools tests
 
+      # Menangkap nama tak terdefinisi (typo) yang tak terlihat compileall —
+      # jaring pengaman utama setelah desk/assistant.py dipecah jadi modul.
+      - name: Pyflakes (nama tak terdefinisi / impor mati)
+        run: python -m pyflakes desk lifeos.py core/backup.py tests
+
       - name: Pindai rahasia yang mau masuk repo
         run: python tests/secret_scan.py
 
