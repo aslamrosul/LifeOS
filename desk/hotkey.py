@@ -1,13 +1,22 @@
 # -*- coding: utf-8 -*-
 """Hotkey global Ctrl+Alt+K — mixin milik Assistant.
 
-Jalur utama: RegisterHotKey di thread sendiri (nol CPU, WM_HOTKEY dikirim ke
-jendela tak terlihat "LifeOS Hotkey"). Kalau gagal (kombinasi terpegang proses
-lain), jatuh ke polling tiap 50 ms.
+Windows (jalur utama): RegisterHotKey di thread sendiri (nol CPU, WM_HOTKEY
+dikirim ke jendela tak terlihat "LifeOS Hotkey"). Kalau gagal (kombinasi
+terpegang proses lain), jatuh ke polling tiap 50 ms.
+
+Linux/macOS: RegisterHotKey tidak ada, jadi memakai `pynput` bila terpasang
+(pip install pynput). Tanpa pynput hotkey global memang mati — asisten tetap
+bisa dibuka dari tray.
 """
 import ctypes
+import sys
 import time
-from ctypes import wintypes
+
+if sys.platform == "win32":
+    from ctypes import wintypes
+else:
+    wintypes = None                     # type: ignore[assignment]
 
 
 class HotkeyMixin:
@@ -155,8 +164,42 @@ class HotkeyMixin:
         self._hk_tid = None
         return True
 
+    def _hk_pynput(self) -> bool:
+        """Linux/macOS: global hotkey lewat pynput (opsional). True = aktif.
+
+        macOS minta izin Accessibility (System Settings -> Privacy &
+        Accessibility) sebelum listener boleh membaca tombol; Linux butuh
+        X11 (di Wayland sering ditolak). Gagal di sini bukan error fatal:
+        asisten tetap jalan, hanya hotkeynya yang mati — buka dari tray.
+        """
+        try:
+            from pynput import keyboard
+        except ImportError:
+            print("[hotkey] pynput tidak terpasang -> hotkey global mati "
+                  "(pip install pynput); buka asisten dari tray")
+            return False
+        try:
+            listener = keyboard.GlobalHotKeys(
+                {"<ctrl>+<alt>+k": lambda: self._act_q.put("toggle")})
+            listener.start()
+        except Exception as exc:
+            print(f"[hotkey] pynput gagal ({exc}) -> hotkey global mati")
+            return False
+        self._hk_listener = listener
+        print("[hotkey] pynput aktif (Ctrl+Alt+K)")
+        while not self._dead:            # thread ini daemon: mati bersama proses
+            time.sleep(0.2)
+        try:
+            listener.stop()
+        except Exception:
+            pass
+        return True
+
     def _hk_run(self) -> None:
         """Entry thread hotkey: RegisterHotKey dulu, kalau gagal polling."""
+        if sys.platform != "win32":
+            self._hk_pynput()
+            return
         try:
             if self._hk_register():
                 return

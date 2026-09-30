@@ -29,10 +29,23 @@ python desk\assistant.py --skin kucing
 python desk\assistant.py 900x620
 ```
 
-Autostart login **hanya untuk daemon** (dashboard + pengingat + Telegram)
-lewat scheduled task `LifeOS` dan `%APPDATA%\...\Startup\LifeOS.vbs`.
-Asisten desktop sengaja dimulai manual — ia proses GUI, jadi dia yang menentukan
-kapan layar dipakai.
+Linux / macOS (peluncur `nohup`, log ke `~/.lifeos/logs/assistant.log`):
+
+```bash
+sh desk/start-assistant.sh
+LIFEOS_PYTHON=/usr/bin/python3.12 sh desk/start-assistant.sh   # pilih interpreter
+python3 desk/assistant.py --skin kucing                        # langsung, di terminal
+```
+
+Prasyarat asisten di luar Windows: `Pillow`, `pystray`, `tkinter`
+(`sudo apt install python3-tk python3-pil`), dan `pynput` bila ingin hotkey
+global. Tanpa pynput asisten tetap hidup — hanya bukanya lewat tray.
+
+Autostart login **hanya untuk daemon** (dashboard + pengingat + Telegram):
+Windows lewat scheduled task `LifeOS` + `%APPDATA%\...\Startup\LifeOS.vbs`,
+Linux/macOS lewat `sh install/install.sh --apply`
+(systemd --user / launchd). Asisten desktop sengaja dimulai manual — ia proses
+GUI, jadi dia yang menentukan kapan layar dipakai.
 
 Selesai pakai **menu tray → Keluar**. `✕` dan `–` di jendela hanya
 *menyembunyikan*; proses tetap hidup supaya bisa dipanggil lagi lewat ikon tray
@@ -140,6 +153,12 @@ Modul di `desk/` diimpor sebagai paket datar (`from uikit import ...`) karena
   **Overlay kucing**, dan **Keluar**; menyembunyikan hanya lewat `✕` / `–`
   di jendela atau `Ctrl+Alt+K`. Menu tray sengaja **bukan** toggle —
   "Buka LifeOS" harus selalu memanggil, bukan malah menyembunyikan.
+- **Linux / macOS**: `RegisterHotKey` tidak ada di sana, jadi thread hotkey
+  memakai `pynput` (`GlobalHotKeys` `<ctrl>+<alt>+k`). Tanpa `pynput`, atau
+  kalau sistem menolak (Wayland; macOS tanpa izin Accessibility), thread
+  berakhir dengan pesan di log dan asisten **tetap jalan** — buka dari tray.
+  Uji `RegisterHotKey` (`tests/verify_hotkey.py`) otomatis dilewati di luar
+  Windows.
 
 ---
 

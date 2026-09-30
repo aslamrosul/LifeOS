@@ -10,11 +10,10 @@ Interaksi tetap hit-test kotak piksel supaya deterministik walau sudut jendela
 pakai color-key transparan. Ukuran layar = desain x kscale, jadi selalu ikut
 preset ukuran overlay (100% / 66% / 33%).
 """
-import ctypes
 import tkinter as tk
 
 from theme import THEME
-from uikit import ASSETS, K_MIN_SCALE, KEY, SCALE
+from uikit import ASSETS, K_MIN_SCALE, KEY, SCALE, screen_size
 
 
 class CharSelectMixin:
@@ -99,11 +98,7 @@ class CharSelectMixin:
         self._cs_win = None
         # ukuran ikut preset ukuran overlay (kscale) + di-clamp biar muat layar
         s = self._cs_scale()
-        try:
-            smx = ctypes.windll.user32.GetSystemMetrics(0)
-            smy = ctypes.windll.user32.GetSystemMetrics(1)
-        except Exception:
-            smx = smy = 0
+        smx, smy = screen_size(self)
         if smy > 60:
             s = min(s, round((smy - 60) / self.CS_H, 3))
         if smx > 60:
@@ -140,8 +135,7 @@ class CharSelectMixin:
             py = self.winfo_rooty() + (self.winfo_height() - h) // 2
         except Exception:
             px = py = 0
-        sw = ctypes.windll.user32.GetSystemMetrics(0)
-        sh = ctypes.windll.user32.GetSystemMetrics(1)
+        sw, sh = screen_size(self)
         px = max(0, min(int(px), sw - w))
         py = max(0, min(int(py), sh - h))
         win.geometry(f"{w}x{h}+{px}+{py}")

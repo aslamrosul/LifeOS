@@ -26,7 +26,9 @@ above the block is preserved.
 from __future__ import annotations
 
 import datetime as _dt
+import os
 import re
+import sys
 from pathlib import Path
 from typing import Iterable
 
@@ -43,6 +45,17 @@ END = "<!-- END LIFEOS -->"
 
 # The canonical instruction every agent receives. Kept deliberately short:
 # long rule blocks get skimmed, and a skimming agent logs badly.
+#
+# Semua path di dalamnya DIGENERASI dari mesin yang sedang menjalankan
+# `lifeos bridge` — bukan hardcode D:\... — supaya blok yang tertulis ke
+# AGENTS.md agent lain tetap benar di instalasi Windows baru, Linux, macOS,
+# bahkan kalau repo dipindah folder.
+_REPO = Path(__file__).resolve().parents[1]
+_LIFEOS_PY = str(_REPO / "lifeos.py")
+_VAULT = str(config.vault)
+_SHELL = "powershell" if sys.platform == "win32" else "bash"
+_PY = "python" if sys.platform == "win32" else "python3"
+
 BLOCK = f"""
 {BEGIN}
 
@@ -52,27 +65,27 @@ Semua pekerjaanmu WAJIB dicatat lewat LifeOS. Ini satu-satunya pintu masuk,
 supaya opencode, cline, antigravity, workbuddy, claude, dan codex punya satu
 riwayat yang bisa dibaca dashboard dan dikirim ke Telegram.
 
-Vault Obsidian: `D:\\ObsidianVault` — tetap sumber kebenaran untuk konten.
+Vault Obsidian: `{_VAULT}` — tetap sumber kebenaran untuk konten.
 LifeOS menambah index, pengingat, dan rekap. Jangan mengarang folder baru.
 
 ### 1. Catat setiap task yang selesai
 
-```powershell
-python "D:\\01_Development\\LifeOS\\lifeos.py" log --title "<judul task>" --summary "<2-4 kalimat: apa yang dikerjakan dan hasil>" --files "a.py,b.py" --decisions "alasan pilihan solusi"
+```{_SHELL}
+{_PY} "{_LIFEOS_PY}" log --title "<judul task>" --summary "<2-4 kalimat: apa yang dikerjakan dan hasil>" --files "a.py,b.py" --decisions "alasan pilihan solusi"
 ```
 
 `--prompt` diisi prompt user verbatim. `--source` otomatis terisi dari nama agent.
 
 ### 2. Simpan insight
 
-```powershell
-python "D:\\01_Development\\LifeOS\\lifeos.py" note "<ide>" --tag <tag>
+```{_SHELL}
+{_PY} "{_LIFEOS_PY}" note "<ide>" --tag <tag>
 ```
 
 ### 3. Buat pengingat
 
-```powershell
-python "D:\\01_Development\\LifeOS\\lifeos.py" task "<judul>" --when "besok jam 9"
+```{_SHELL}
+{_PY} "{_LIFEOS_PY}" task "<judul>" --when "besok jam 9"
 ```
 
 Pahami bahasa Indonesia: `besok`, `lusa`, `pagi/siang/sore`, `jam 14:30`,
@@ -80,9 +93,9 @@ Pahami bahasa Indonesia: `besok`, `lusa`, `pagi/siang/sore`, `jam 14:30`,
 
 ### 4. Sebelum jawab, cek konteks (opsional tapi berguna)
 
-```powershell
-python "D:\\01_Development\\LifeOS\\lifeos.py" status
-python "D:\\01_Development\\LifeOS\\lifeos.py" agents
+```{_SHELL}
+{_PY} "{_LIFEOS_PY}" status
+{_PY} "{_LIFEOS_PY}" agents
 ```
 
 ### Aturan keras
@@ -100,13 +113,19 @@ python "D:\\01_Development\\LifeOS\\lifeos.py" agents
 
 
 def _home() -> Path:
-    return Path(config.get("paths.home")).parent if False else Path(
-        __import__("os").environ.get("USERPROFILE", str(Path.home()))
-    )
+    return Path(os.environ.get("USERPROFILE") or os.environ.get("HOME")
+                or str(Path.home()))
 
 
 def _appdata() -> Path:
-    return Path(__import__("os").environ.get("APPDATA", _home() / "AppData/Roaming"))
+    if raw := os.environ.get("APPDATA"):
+        return Path(raw)
+    if sys.platform == "win32":
+        return _home() / "AppData" / "Roaming"
+    # Linux/macOS: profil agent mengikuti XDG (opencode/cline/claude dsb.)
+    if raw := os.environ.get("XDG_CONFIG_HOME"):
+        return Path(raw)
+    return _home() / ".config"
 
 
 # id -> (label, [candidate paths relative to the profile])

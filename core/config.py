@@ -46,8 +46,23 @@ def _env_path(name: str, default: Path) -> Path:
     return Path(raw).expanduser() if raw else default
 
 
-DEFAULT_VAULT = _env_path("LIFEOS_VAULT", Path(r"D:\ObsidianVault"))
-DEFAULT_HOME = _env_path("LIFEOS_HOME", Path(r"C:\Users\ThinkPad T14\.lifeos"))
+def _default_vault() -> Path:
+    """Vault Obsidian bawaan.
+
+    Windows: mesin ini memakai D:\\ObsidianVault — dipakai kalau memang ada,
+    supaya instalasi Windows lain yang tidak punya drive D jatuh ke ~/...
+    alih-alih membuat folder yatim di drive yang salah.
+    """
+    legacy = Path(r"D:\ObsidianVault")
+    if sys.platform == "win32" and legacy.is_dir():
+        return legacy
+    return Path.home() / "ObsidianVault"
+
+
+DEFAULT_VAULT = _env_path("LIFEOS_VAULT", _default_vault())
+# ~/.lifeos di rumah masing-masing — identik dengan %USERPROFILE%\.lifeos
+# pada instalasi Windows lama, tetapi juga benar di Linux dan macOS.
+DEFAULT_HOME = _env_path("LIFEOS_HOME", Path.home() / ".lifeos")
 
 
 DEFAULTS: dict[str, Any] = {

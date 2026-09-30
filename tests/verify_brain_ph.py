@@ -43,8 +43,12 @@ def pump(app, n=6, dt=0.03):
 
 
 # ---------------- (1) placeholder via alur ask() asli ----------------
+# Bagian ini butuh jendela nyata; di runner headless (Linux tanpa X/Wayland)
+# dilewati dengan SKIP — bukan gagal.
 app = None
 try:
+    if not _state.display_ok():
+        raise _state.NoDisplay("jendela Tk tak bisa dibuat (runner headless)")
     import assistant as A
     app = A.Assistant()
     if app.skin != "kucing":
@@ -135,6 +139,8 @@ try:
     ck("skin aplikasi: klik terikat _ph_in", "_ph_in" in str(b2), b2)
     app.set_skin("kucing")   # biarkan file skin = kucing
     pump(app, 8)
+except _state.NoDisplay as exc:
+    print(f"SKIP: {exc} -> uji placeholder (GUI) dilewati")
 finally:
     try:
         if app is not None:

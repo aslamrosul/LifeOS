@@ -21,11 +21,21 @@ from __future__ import annotations
 
 import ctypes
 import re
+import sys
 import threading
 import time
-from ctypes import wintypes
 from datetime import timedelta
 from pathlib import Path
+
+# Perekam jendela aktif memakai Win32 (GetForegroundWindow + QueryFull-
+# ProcessImageNameW). Di Linux/macOS modul tetap bisa diimpor — hanya
+# perekamnya yang nonaktif, supaya `lifeos serve`, dashboard, dan otak
+# tidak crash saat mengimport modules.focus.
+IS_WIN = sys.platform == "win32"
+if IS_WIN:
+    from ctypes import wintypes
+else:
+    wintypes = None                     # type: ignore[assignment]
 
 from core.config import config, wib_now
 from core.db import get_db
@@ -58,7 +68,7 @@ _PROC_CACHE: dict[int, str] = {}   # pid -> nama exe (batas 512 entri)
 # --------------------------------------------------------------------------- #
 def _proc_name(pid: int) -> str:
     """Nama exe dari pid (di-cache; QueryFullProcessImageNameW, tanpa psutil)."""
-    if not pid:
+    if not pid or not IS_WIN:
         return "?"
     hit = _PROC_CACHE.get(pid)
     if hit:
@@ -84,6 +94,8 @@ def _proc_name(pid: int) -> str:
 
 def get_focus() -> tuple[str, str] | None:
     """(aplikasi, judul jendela aktif) — None kalau tidak ada yang valid."""
+    if not IS_WIN:
+        return None                     # perekam fokus hanya di Windows
     user32 = ctypes.windll.user32
     hwnd = user32.GetForegroundWindow()
     if not hwnd or not user32.IsWindowVisible(hwnd):
@@ -127,6 +139,10 @@ class FocusRecorder:
     def start(self) -> bool:
         if not config.get("focus.enabled", True):
             log.info("focus recorder nonaktif (config focus.enabled=false)")
+            return False
+        if not IS_WIN:
+            log.info("focus recorder nonaktif (khusus Windows; di %s "
+                     "perekam jendela tidak tersedia)", sys.platform)
             return False
         if self.running:
             return True
@@ -298,7 +314,9 @@ def stats() -> dict:
     now_ctx = ({"proc": cur[0], "title": cur[1],
                 "since": recorder._cur_start} if cur else current())
     return {
-        "enabled": bool(config.get("focus.enabled", True)),
+        # non-Windows: recorder tak bisa jalan -> laporkan mati, supaya otak
+        # menjawab "belum terekam" alih-alih menjanjikan data yang tak ada
+        "enabled": bool(config.get("focus.enabled", True)) and IS_WIN,
         "running": recorder.running,
         "interval_sec": int(config.get("focus.interval_sec", 5) or 5),
         "today": {

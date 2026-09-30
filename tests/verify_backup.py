@@ -202,13 +202,23 @@ check("doctor menampilkan banner", "LifeOS doctor" in dok, dok[:200])
 check("doctor cek asisten desktop", "Asisten desktop" in dok, dok[:400])
 check("doctor cek hotkey Ctrl+Alt+K", "Hotkey Ctrl+Alt+K" in dok, dok[:400])
 check("doctor cek daemon", "Daemon (dashboard)" in dok, dok[:400])
-check("launcher VBS bebas BOM (repo maupun startup)",
-      "tanpa BOM" in dok,
-      [ln for ln in dok.splitlines() if "VBS" in ln])
+if sys.platform == "win32":
+    check("launcher VBS bebas BOM (repo maupun startup)",
+          "tanpa BOM" in dok,
+          [ln for ln in dok.splitlines() if "VBS" in ln])
+else:
+    check("launcher POSIX dilaporkan (install/install.sh)",
+          "install/install.sh" in dok,
+          [ln for ln in dok.splitlines()
+           if "VBS" in ln or "install/install" in ln])
 
 # ---- 10. log crash asisten (tanpa menyentuh berkas asli) ------------------
 try:
-    import assistant as A                      # noqa: E402
+    try:
+        import assistant as A                      # noqa: E402
+    except ModuleNotFoundError as _exc:
+        # runner tanpa tkinter -> dilewati, bukan dihitung gagal
+        raise _state.NoDisplay(f"tkinter tak tersedia ({_exc})") from _exc
 
     fake = T / "logs" / "assistant.log"
     A.CRASH_LOG = fake
@@ -232,6 +242,8 @@ try:
     check("Assistant punya jaring pengaman callback Tk",
           hasattr(A.Assistant, "report_callback_exception"))
 
+    if not _state.display_ok():
+        raise _state.NoDisplay("jendela Tk tak bisa dibuat (runner headless)")
     app = A.Assistant()
     A.CRASH_LOG = T / "logs" / "callback.log"
     try:
@@ -244,6 +256,8 @@ try:
           A.CRASH_LOG.exists() and "ledakan" in A.CRASH_LOG.read_text("utf-8"),
           str(A.CRASH_LOG))
     app.destroy()
+except _state.NoDisplay as exc:
+    print(f"SKIP: {exc} -> uji instance asisten dilewati")
 except Exception as exc:                        # noqa: BLE001
     check("modul asisten bisa diimpor", False,
           f"{exc.__class__.__name__}: {exc}")

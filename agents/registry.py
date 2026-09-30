@@ -23,11 +23,15 @@ scan can never trigger a tool's own side effects.
 
 from __future__ import annotations
 
+import getpass
 import os
 import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
+
+from core.compat import temp_dir
 
 __all__ = [
     "AgentSpec",
@@ -43,24 +47,39 @@ HomeKind = Literal["home", "appdata", "localappdata", "programdata", "temp"]
 
 
 def _home() -> str:
-    return os.environ.get("USERPROFILE") or str(Path.home())
+    return os.environ.get("USERPROFILE") or os.environ.get("HOME") or str(
+        Path.home())
 
 
 def _appdata() -> str:
-    return os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+    if raw := os.environ.get("APPDATA"):
+        return raw
+    if sys.platform != "win32":
+        if raw := os.environ.get("XDG_CONFIG_HOME"):
+            return raw
+        return str(Path.home() / ".config")
+    return str(Path.home() / "AppData" / "Roaming")
 
 
 def _local() -> str:
-    return os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    if raw := os.environ.get("LOCALAPPDATA"):
+        return raw
+    if sys.platform != "win32":
+        return str(Path.home() / ".local" / "share")
+    return str(Path.home() / "AppData" / "Local")
 
 
 _PLACEHOLDERS = {
     "home": _home,
     "appdata": _appdata,
     "localappdata": _local,
-    "programdata": lambda: os.environ.get("ProgramData", r"C:\ProgramData"),
-    "temp": lambda: os.environ.get("TEMP", r"C:\Windows\Temp"),
-    "username": lambda: os.environ.get("USERNAME", ""),
+    # {programdata} & {temp} dipakai spesifikasi agen Windows; di POSIX
+    # tetap diberi nilai yang masuk akal supaya tidak jatuh ke path Windows.
+    "programdata": lambda: os.environ.get("ProgramData")
+    or (r"C:\ProgramData" if sys.platform == "win32" else "/etc"),
+    "temp": lambda: os.environ.get("TEMP") or temp_dir(),
+    "username": lambda: os.environ.get("USERNAME")
+    or os.environ.get("USER") or getpass.getuser(),
 }
 
 

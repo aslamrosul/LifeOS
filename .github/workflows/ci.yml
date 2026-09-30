@@ -1,7 +1,12 @@
 # CI LifeOS — dijalankan tiap push / pull request ke main.
 #
-# Runner Windows karena seluruh suite memakai Tkinter + Win32
-# (RegisterHotKey, GetSystemMetrics, layar pilih karakter).
+# Dua jalur:
+#   verify    windows-latest: kompilasi + pyflakes + rahasia + seluruh suite
+#             (suite GUI/Win32 butuh Tk, RegisterHotKey, GetSystemMetrics)
+#   portabel  ubuntu-latest + macos-latest: bukti CLI inti benar-benar jalan
+#             di Linux dan macOS — compileall, pyflakes, secret scan,
+#             install.sh dry run, smoke CLI + daemon, suite lintas platform.
+#
 # Runner tidak punya layar nyata, jadi langkah screenshot otomatis
 # dilewati oleh suite (env CI sudah diset GitHub).
 name: CI
@@ -51,3 +56,68 @@ jobs:
 
       - name: Jalankan suite verifikasi
         run: python tests/run_all.py --ci
+
+  portabel:
+    name: lintas platform (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Siapkan Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Pasang dependensi
+        run: python -m pip install -r requirements.txt
+
+      - name: Kompilasi semua .py (deteksi syntax error)
+        run: python -m compileall -q lifeos.py desk agents core modules notify capture dashboard tools tests
+
+      - name: Pyflakes (jaring nama tak terdefinisi)
+        run: python -m pyflakes desk lifeos.py core/backup.py tests
+
+      - name: Pindai rahasia yang mau masuk repo
+        run: python tests/secret_scan.py
+
+      # Mode dry run — tak ada yang ditulis. Membuktikan pemasang POSIX
+      # valid di shell asli (bash/dash), bukan cuma di Windows.
+      - name: Pemasang kering (install.sh mode dry run)
+        run: sh install/install.sh
+
+      - name: Smoke CLI (versi, dokter, status)
+        run: |
+          python lifeos.py --version
+          python lifeos.py doctor
+          python lifeos.py status
+
+      # Daemon diikat ke satu port; setelah langkah ini ia tetap hidup di
+      # latar belakang (baik — asisten & hotkey memang tidak diuji di sini).
+      - name: Smoke daemon (serve + dashboard HTTP 200)
+        run: |
+          python lifeos.py serve --no-scan &
+          sleep 8
+          python -c "import urllib.request,sys; r=urllib.request.urlopen('http://127.0.0.1:8130/', timeout=10); print('dashboard HTTP', r.status); sys.exit(0 if r.status==200 else 1)"
+
+      # Suite bertag "any" (tanpa Tk, tanpa Win32) — inti CLI harus hijau
+      # di Linux & macOS. Suite GUI dilewati sendiri oleh runner dengan
+      # status LEWAT, bukan gagal.
+      - name: Suite lintas platform
+        run: |
+          python tests/run_all.py --ci --only verify_cli
+          python tests/run_all.py --ci --only verify_backup
+          python tests/run_all.py --ci --only verify_brain_ph
+
+      # Informasional saja: mencatat apakah runner ini punya tkinter/display
+      # (dipakai untuk menentukan apakah suite GUI bisa dinyalakan di Linux).
+      - name: "Probes (informasional: tkinter & display)"
+        continue-on-error: true
+        run: python -c "import tkinter; r = tkinter.Tk(); r.withdraw(); print('tkinter OK, layar', r.winfo_screenwidth()); r.destroy()"

@@ -19,6 +19,11 @@ build/
 .npm/
 .cache/
 
+# ---- Artefak PyInstaller (install\build-exe.ps1) ----
+# Hasil build besar (ratusan MB) — tidak pernah masuk repo, hanya Release.
+*.spec
+!install/*.spec
+
 # ---- Secrets & local config (WAJIB) ----
 .env
 .env.*

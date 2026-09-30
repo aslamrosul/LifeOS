@@ -38,17 +38,63 @@ detailnya ada di `git log`.
   exception di `__main__` dan di callback Tk (`report_callback_exception`) —
   penyebab paling sering jendela hilang tanpa bekas karena berjalan tanpa
   console.
-- **10 suite verifikasi** (317 pemeriksaan lokal / 320 mode CI) di `tests/`
+- **Lintas platform: Windows, Linux, macOS.** Seluruh panggilan API Windows
+  dijaga agar aman di POSIX:
+  - `core/compat.py` (baru) — satu pintu untuk `no_console`, `open_path`,
+    `find_browser`, `running_pids` (CIM/PowerShell di Windows, `pgrep` di
+    POSIX), `launcher_hint`, `temp_dir`.
+  - `desk/uikit.screen_size()` — ukuran layar lewat `GetSystemMetrics` di
+    Windows, `winfo_screenwidth()` di Linux/macOS (8 titik `GetSystemMetrics`
+    diganti), `_scale()` memakai `GetDpiForSystem` hanya di Windows.
+  - `modules/focus.py` (CTypes/wintypes) dinonaktifkan rapi di luar Windows;
+    `lifeos doctor` menampilkan baris **Sistem operasi** dan status hotkey /
+    launcher VBS yang masuk akal per OS.
+  - `core/config.py`: path vault & `~/.lifeos` tidak lagi hardcode akun
+    Windows (`D:\ObsidianVault` dipakai hanya bila ada; selain itu
+    `~/ObsidianVault` dan `~/.lifeos`).
+  - `agents/bridge.py` & `agents/registry.py`: templat BLOCK, path HOME/XDG,
+    dan placeholder kini dihitung dari repo/OS masing-masing.
+  - `desk/alarm.py`: bel alarm memakai `winsound` (Windows), `afplay`
+    (macOS), `paplay`/`aplay` (Linux); TTS memakai SAPI, `say`, atau
+    `espeak`/`spd-say`.
+- **Pemasang Linux/macOS** `install/install.sh` — meniru `install.ps1`:
+  shim `lifeos` ke `~/.local/bin`, daemon autostart (systemd --user /
+  launchd), `--uninstall`, dan **dry run sebagai default**.
+- **Peluncur asisten POSIX** `desk/start-assistant.sh` (`nohup`, log ke
+  `~/.lifeos/logs/assistant.log`) + hotkey global `Ctrl+Alt+K` lewat
+  `pynput` di luar Windows (tanpa pynput: asisten tetap jalan, hotkey mati).
+- **`lifeos.exe`** — build PyInstaller onefile (~10 MB, CLI + daemon +
+  dashboard + aset `web/`, tanpa tkinter/Pillow/pystray) lewat
+  `install/build-exe.ps1`, diunggah sebagai aset GitHub Release.
+- **GitHub Actions lintas platform**: job `portabel` di `ubuntu-latest` dan
+  `macos-latest` (compileall, pyflakes, secret scan, `install.sh` dry run,
+  smoke CLI + daemon HTTP 200, suite lintas platform) di samping job
+  `verify` Windows yang utuh.
+- **`tests/verify_cli.py`** — suite lintas platform baru (23 pemeriksaan,
+  hanya CLI, tanpa Tk/Win32/display) dan tag platform `any` / `gui` /
+  `win32` di `tests/run_all.py` (suite yang tak berlaku dicatat **LEWAT**,
+  bukan gagal) + `tests/_state.display_ok()` untuk runner headless.
+- **11 suite verifikasi** (340 pemeriksaan lokal / 343 mode CI) di `tests/`
   dengan `tests/run_all.py` (memulihkan `~/.lifeos` setelah jalan) dan
   `tests/secret_scan.py` (memastikan tak ada token/key yang masuk repo).
-- **GitHub Actions** `.github/workflows/ci.yml`: kompilasi semua `.py`,
-  pyflakes, pemindai rahasia, seluruh suite di runner Windows.
+- **README** dirombak: badge, tabel dukungan sistem operasi, cara unduh dari
+  GitHub Releases, dan mulai cepat per OS (EXE / Windows source /
+  Linux+macOS).
 - **`requirements.txt`**: Pillow + pystray (asisten desktop) + pyflakes (CI).
 - **Dokumentasi**: `docs/asisten-desktop.md`, README (bagian Asisten desktop,
   perintah backup/restore, troubleshooting).
 
 ### Diperbaiki
 
+- **`lifeos quick` dan `lifeos insights` selalu crash**
+  (`AttributeError: 'Namespace' object has no attribute 'quick'`) — parser
+  `quick` menunjuk ke `cmd_insights` yang membaca argumen tak pernah ada.
+  Kini `quick` punya handler sendiri dan `cmd_insights` membaca
+  `args.quick` dengan aman. (Ditemukan `tests/verify_cli.py`.)
+- **`lifeos --json status` mengeluarkan teks, bukan JSON** — `cmd_status`
+  kini menyiapkan datanya dulu lalu mencetak JSON sungguhan (`agents`,
+  `repos`, `sessions`, `notes`, `tasks_open`, `disks`, `telegram`, `vault`,
+  `home`); mode teks tidak berubah.
 - **Dialog Windows Script Host `800A0408` (Invalid character) tiap login** —
   `install/install.ps1` menulis `lifeos-daemon.vbs` dengan BOM
   (`New-Object System.Text.UTF8Encoding $true`). Kini ditulis **tanpa BOM**,

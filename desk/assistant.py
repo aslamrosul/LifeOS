@@ -29,7 +29,6 @@ Jalan: python desk/assistant.py   (atau start-assistant.vbs tanpa console)
 """
 import ctypes
 import json
-import os
 import queue
 import sys
 import threading
@@ -38,15 +37,19 @@ import webbrowser
 from pathlib import Path
 
 # HARUS sebelum Tk dibuat: render tajam pada layar 125% + koordinat piksel fisik
-try:
-    ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
-except Exception:
-    pass
+# (khusus Windows; di Linux/macOS Tk mengatur skalanya sendiri)
+if sys.platform == "win32":
+    try:
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+    except Exception:
+        pass
 
 import tkinter as tk  # noqa: E402
 from tkinter import font as tkfont  # noqa: E402
 
-sys.path.insert(0, "D:/01_Development/LifeOS")
+# repo root = induk folder desk/ — jangan pernah hardcode path absolut,
+# repo ini harus bisa dipindah atau diklon di mesin lain (Linux/macOS juga)
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from notify import brain  # noqa: E402
 
 from charselect import CharSelectMixin  # noqa: E402
@@ -60,7 +63,7 @@ from uikit import (  # noqa: E402
     K_PILL_H0, K_W0, KEY, OUTLINE, PIX_GOLD, PIX_OUT, PIX_RED,
     PIX_TEXT, PLACEHOLDER, SCALE, SKINS, SMALL_H, SMALL_W, USER_BG,
     USER_FG, _dark, _lum, _mix, load_kscale, load_skin, save_kscale,
-    save_skin,
+    save_skin, screen_size,
 )
 
 CRASH_LOG = Path.home() / ".lifeos" / "logs" / "assistant.log"
@@ -235,8 +238,7 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
                 aw, ah = (int(v) for v in arg.split("x")[:2])
             except ValueError:
                 aw, ah = SMALL_W, SMALL_H
-        sw = ctypes.windll.user32.GetSystemMetrics(0)   # piksel fisik, stabil
-        sh = ctypes.windll.user32.GetSystemMetrics(1)
+        sw, sh = screen_size(self)                      # piksel fisik, stabil
         self._small_w = aw
         self._small_geo = f"{aw}x{ah}+{max(0, sw - aw - int(40 * SCALE))}" \
                           f"+{max(0, sh - ah - int(130 * SCALE))}"
@@ -500,8 +502,7 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
         self.configure(bg=KEY)
         self.resizable(False, False)
         # geo default dihitung ulang tiap build (ikut kscale)
-        sw = ctypes.windll.user32.GetSystemMetrics(0)
-        sh = ctypes.windll.user32.GetSystemMetrics(1)
+        sw, sh = screen_size(self)
         self._k_geo = f"{w}x{h}+{max(0, sw - w - int(30 * SCALE))}" \
                       f"+{max(0, sh - h - int(90 * SCALE))}"
         self.geometry(self._k_geo)
@@ -749,7 +750,7 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
     def _pop_menu(m: tk.Menu, x: int, y: int, entries: int) -> None:
         """Tampilkan menu popup; kalau nyaris keluar layar, geser ke atas."""
         est = entries * 23 + 14
-        sh = ctypes.windll.user32.GetSystemMetrics(1)
+        sh = screen_size()[1]
         yy = int(y)
         if yy + est > sh:
             yy = max(4, int(y) - est)
@@ -939,8 +940,7 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
         S = SCALE
         self._ap_page = "chat"        # tiap build baru mulai dari Chat
         self._ap_pages = {}
-        sw = ctypes.windll.user32.GetSystemMetrics(0)
-        sh = ctypes.windll.user32.GetSystemMetrics(1)
+        sw, sh = screen_size(self)
         aw, ah = int(A_W0 * S), int(A_H0 * S)
         geo = f"{aw}x{ah}+{max(0, sw - aw - int(60 * S))}" \
               f"+{max(0, sh - ah - int(70 * S))}"
@@ -1815,7 +1815,8 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
     def _open_vault(self) -> None:
         try:
             from core.config import config
-            os.startfile(str(config.vault))
+            from core.compat import open_path
+            open_path(config.vault)
         except Exception:
             pass
 
@@ -2187,8 +2188,7 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
 
     def _ensure_onscreen(self) -> None:
         """Kalau Windows menggeser jendela keluar layar, taruh kembali."""
-        sw = ctypes.windll.user32.GetSystemMetrics(0)
-        sh = ctypes.windll.user32.GetSystemMetrics(1)
+        sw, sh = screen_size(self)
         x, y = self.winfo_rootx(), self.winfo_rooty()
         w, h = self.winfo_width(), self.winfo_height()
         if x < 0 or y < 0 or x + w > sw or y + h > sh:

@@ -13,6 +13,12 @@ CI = bool(_os.environ.get("CI"))
 _sys.path.insert(0, str(ROOT / "desk"))
 _sys.path.insert(0, str(ROOT))
 
+# RegisterHotKey itu API Windows — di Linux/macOS hotkey global memakai
+# pynput (diuji terpisah), jadi suite ini dilewati, bukan gagal.
+if _sys.platform != "win32":
+    print("SKIP: suite hotkey memakai RegisterHotKey — khusus Windows")
+    _sys.exit(0)
+
 import ctypes
 import sys
 import threading

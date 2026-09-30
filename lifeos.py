@@ -29,7 +29,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from core.config import APP_VERSION, config  # noqa: E402
+from core.compat import PLATFORM_NAME as _PLATFORM_NAME  # noqa: E402
+from core.compat import launcher_hint as _launcher_hint  # noqa: E402
 from core.log import get_logger, make_console_utf8, setup_logging  # noqa: E402
+
+_LAUNCHER = _launcher_hint("assistant")
 
 log = get_logger("lifeos.cli")
 
@@ -206,24 +210,43 @@ def cmd_bridge(args) -> int:
 def cmd_status(args) -> int:
     from agents.detect import detect_drives
     from core.db import get_db
-    from modules.digest import build_digest
+    from notify.telegram import get_bot
 
     db = get_db()
     agents = [a for a in db.list_agents() if a.get("installed")]
     repos = db.list_repos(limit=500)
     open_tasks = db.list_tasks("open", limit=50)
+    sessions = len(db.recent_sessions(limit=99999))
+    notes = int(db.scalar("SELECT COUNT(*) FROM notes", (), 0) or 0)
+    disks = detect_drives()
+    bot = get_bot()
+
+    # `--json` wajib benar-benar mengeluarkan JSON (bukan teks yang
+    # setengah sunyi) — dipakai integrasi & suite verify_cli.
+    if args.json:
+        return _print({
+            "agents": len(agents),
+            "repos": len(repos),
+            "sessions": sessions,
+            "notes": notes,
+            "tasks_open": len(open_tasks),
+            "disks": disks,
+            "telegram": bool(bot.configured),
+            "vault": str(config.vault),
+            "home": str(config.state_dir),
+        }, True) or 0
 
     print()
     print(f"  {BOLD}LifeOS{RESET} {DIM}— sistem operasi pribadi{RESET}")
     print(f"  {DIM}{'=' * 58}{RESET}")
     print(f"  Agent AI terpasang : {BOLD}{len(agents)}{RESET}")
     print(f"  Repo git dilacak   : {BOLD}{len(repos)}{RESET}")
-    print(f"  Sesi terindeks     : {BOLD}{len(db.recent_sessions(limit=99999))}{RESET}")
-    print(f"  Catatan vault      : {BOLD}{db.scalar('SELECT COUNT(*) FROM notes', (), 0)}{RESET}")
+    print(f"  Sesi terindeks     : {BOLD}{sessions}{RESET}")
+    print(f"  Catatan vault      : {BOLD}{notes}{RESET}")
     print(f"  Tugas aktif        : {BOLD}{len(open_tasks)}{RESET}")
 
     print()
-    for disk in detect_drives():
+    for disk in disks:
         if disk["drive"] not in ("C:\\", "D:\\"):
             continue
         flag = ""
@@ -234,15 +257,14 @@ def cmd_status(args) -> int:
             f"sisa {disk['free'] / (1024**3):>6.2f} GB{flag}"
         )
 
-    from notify.telegram import get_bot
-
-    bot = get_bot()
     print(
         "  Telegram           : "
         + (f"{GREEN}aktif{RESET}" if bot.configured else f"{YELLOW}belum dikonfigurasi{RESET}")
     )
     print()
     if not args.json:
+        from modules.digest import build_digest
+
         print(build_digest(as_text=True))
     return 0
 
@@ -265,30 +287,22 @@ def _daemon_status() -> tuple[bool, str]:
 
 def _assistant_status() -> tuple[bool, str]:
     """Proses desk/assistant.py — pemilik tray + thread hotkey."""
-    import subprocess
+    from core.compat import launcher_hint, running_pids
 
-    ps = (
-        "(Get-CimInstance Win32_Process "
-        "-Filter \"Name like 'python%'\" | Where-Object { "
-        "$_.CommandLine -like '*assistant.py*' } | "
-        "ForEach-Object { $_.ProcessId }) -join ','"
-    )
-    try:
-        out = subprocess.run(
-            ["powershell", "-NoProfile", "-Command", ps],
-            capture_output=True, text=True, timeout=25,
-            creationflags=subprocess.CREATE_NO_WINDOW,
-        )
-        pids = [p.strip() for p in out.stdout.split(",") if p.strip().isdigit()]
-    except Exception as exc:
-        return False, f"gagal cek: {exc.__class__.__name__}"
+    pids = running_pids("assistant.py")
     if pids:
-        return True, "PID " + ", ".join(pids)
-    return False, "tak berjalan (desk/start-assistant.vbs)"
+        return True, "PID " + ", ".join(str(p) for p in pids)
+    return False, f"tak berjalan ({launcher_hint('assistant')})"
 
 
 def _hotkey_status() -> tuple[bool, str]:
     """Jendela tak terlihat 'LifeOS Hotkey' tempat RegisterHotKey bersemayam."""
+    from core.compat import IS_WIN, PLATFORM_NAME
+
+    if not IS_WIN:
+        # RegisterHotKey itu API Windows. Di Linux/macOS asisten memakai
+        # pynput (opsional); kalau tak terpasang, hotkey global memang off.
+        return True, f"n/a di {PLATFORM_NAME} (via pynput bila terpasang)"
     import ctypes
     from ctypes import wintypes
 
@@ -308,6 +322,10 @@ def _vbs_status() -> tuple[bool, str]:
     """BOM di depan .vbs bikin WSH error 800A0408 tiap login (pernah kejadian)."""
     import os
 
+    from core.compat import IS_WIN, launcher_hint
+
+    if not IS_WIN:
+        return True, f"n/a — peluncur {launcher_hint('installer')}"
     repo = Path(__file__).resolve().parent / "lifeos-daemon.vbs"
     startup = Path(os.environ.get("APPDATA", "")) / (
         r"Microsoft\Windows\Start Menu\Programs\Startup\LifeOS.vbs")
@@ -340,6 +358,8 @@ def cmd_doctor(args) -> int:
     results: list[tuple[str, bool, str]] = []
 
     results.append(("Python >= 3.10", sys.version_info >= (3, 10), sys.version.split()[0]))
+    results.append(("Sistem operasi", True,
+                    f"{_PLATFORM_NAME} ({sys.platform})"))
     results.append(("sqlite3", True, sqlite3.sqlite_version))
 
     vault = get_vault()
@@ -361,14 +381,9 @@ def cmd_doctor(args) -> int:
         db_ok, db_note = False, str(exc)
     results.append(("Database LifeOS", db_ok, db_note))
 
-    browser = next(
-        (p for p in (
-            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-            r"C:\Program Files (x86)\Microsoft\Chrome\Application\chrome.exe",
-            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-        ) if Path(p).exists()),
-        "",
-    )
+    from core.compat import find_browser
+
+    browser = find_browser()
     results.append(("Chrome/Edge (untuk PDF)", bool(browser), browser or "tidak ditemukan"))
 
     from agents.detect import detect_all
@@ -465,7 +480,7 @@ def cmd_restore(args) -> int:
               f"dipertahankan.{RESET}")
     print()
     print(f"  {DIM}Bila asisten sudah berjalan, mulai ulang: "
-          f"desk/start-assistant.vbs{RESET}")
+          f"{_LAUNCHER}{RESET}")
     print()
     return 0
 
@@ -726,11 +741,25 @@ def cmd_wa(args) -> int:
     return 0
 
 
+def cmd_quick(args) -> int:
+    """`lifeos quick <teks|link>` — simpan cepat tanpa banyak opsi.
+
+    Dulu parser `quick` menunjuk ke cmd_insights yang membaca args.quick
+    yang tak pernah ada -> AttributeError. Handler sendiri, tegas.
+    """
+    from modules import insights
+
+    result = insights.quick(args.text, source="quick")
+    print(f"  {GREEN}Tersimpan{RESET} {result['name']}")
+    return 0
+
+
 def cmd_insights(args) -> int:
     from modules import insights
 
-    if args.quick:
-        result = insights.quick(args.quick, source="quick")
+    quick = getattr(args, "quick", None)
+    if quick:
+        result = insights.quick(quick, source="quick")
         print(f"  {GREEN}Tersimpan{RESET} {result['name']}")
         return 0
     rows = insights.list_insights(limit=args.limit)
@@ -1021,7 +1050,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("quick", help="simpan cepat (link atau ide)")
     p.add_argument("text")
-    p.set_defaults(func=cmd_insights)
+    p.set_defaults(func=cmd_quick)
 
     p = sub.add_parser("task", aliases=["t"], help="buat pengingat")
     p.add_argument("text", nargs="+")

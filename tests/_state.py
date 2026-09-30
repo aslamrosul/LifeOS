@@ -58,3 +58,36 @@ def guard() -> None:
     _armed = True
     _snapshot()
     atexit.register(_restore)
+
+
+class NoDisplay(Exception):
+    """Dilempar saat jendela Tk tak bisa dibuat (runner headless)."""
+
+
+_probe_done = False
+_probe_ok = False
+
+
+def display_ok() -> bool:
+    """Tk bisa membuat jendela di mesin ini?
+
+    Linux CI tanpa X/Wayland tidak bisa membuat jendela sama sekali. Uji
+    yang butuh asisten hidup dilewati dengan SKIP — bukan dihitung gagal,
+    karena itu keterbatasan runner, bukan kerusakan kode.
+    """
+    global _probe_done, _probe_ok
+    if _probe_done:
+        return _probe_ok
+    _probe_done = True
+    try:
+        import tkinter as tk
+
+        probe = tk.Tk()
+        probe.withdraw()
+        probe.destroy()
+        _probe_ok = True
+    except Exception as exc:                    # noqa: BLE001
+        _probe_ok = False
+        print(f"INFO: display Tk tak tersedia "
+              f"({exc.__class__.__name__}: {exc})")
+    return _probe_ok

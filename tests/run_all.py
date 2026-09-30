@@ -9,6 +9,10 @@ Pemakaian:
     python tests/run_all.py --list
 
 Catatan:
+  * Tiap suite punya tag platform (lihat SUITES): "any" jalan di Windows,
+    Linux, macOS (CLI murni); "gui" butuh display; "win32" butuh API Windows.
+    Suite yang tak berlaku di platform ini dicatat LEWAT, bukan gagal — jadi
+    run_all tetap bisa dipakai di runner CI Linux/macOS.
   * verify_hotkey butuh TIDAK ada proses ``assistant.py`` yang berjalan,
     karena RegisterHotKey hanya boleh dipegang satu proses. Runner mendeteksi
     hal itu sendiri dan melewatkannya dengan peringatan — kecuali di CI atau
@@ -38,19 +42,29 @@ STATE_DIR = Path.home() / ".lifeos"
 STATE_FILES = ("theme.json", "skin.txt", "kscale.txt", "model.txt")
 OUT_DIR = HERE / "_out"          # log keluaran per suite (di-gitignore)
 
-# (nama, butuh tidak ada asisten yang jalan)
+# (nama, butuh tidak ada asisten yang jalan, platform tempat suite valid)
+#   "any"   = lintas platform (stdlib murni, tanpa Tk & tanpa Win32)
+#   "gui"   = butuh Tk + display nyata (belum diuji di CI non-Windows)
+#   "win32" = butuh API Win32 (GetSystemMetrics / RegisterHotKey)
 SUITES = [
-    ("verify_cs_scale.py", False),
-    ("verify_charselect.py", False),
-    ("verify_scroll.py", False),
-    ("verify_ui.py", False),
-    ("verify_theme.py", False),
-    ("verify_round3.py", False),
-    ("verify_brain_ph.py", False),
-    ("verify_win.py", False),
-    ("verify_backup.py", False),
-    ("verify_hotkey.py", True),
+    ("verify_cs_scale.py", False, "win32"),
+    ("verify_charselect.py", False, "win32"),
+    ("verify_scroll.py", False, "gui"),
+    ("verify_ui.py", False, "gui"),
+    ("verify_theme.py", False, "gui"),
+    ("verify_round3.py", False, "gui"),
+    ("verify_brain_ph.py", False, "any"),
+    ("verify_win.py", False, "gui"),
+    ("verify_backup.py", False, "any"),
+    ("verify_cli.py", False, "any"),
+    ("verify_hotkey.py", True, "win32"),
 ]
+
+# Alasan suite dilewati di platform ini (dipakai kolom "LEWAT").
+SKIP_REASON = {
+    "win32": "khusus Windows (Win32)",
+    "gui": "butuh GUI/display (belum diuji non-Windows)",
+}
 
 
 def snapshot_state() -> dict:
@@ -82,15 +96,9 @@ def restore_state(snap: dict) -> None:
 def assistant_pids() -> list:
     """PID proses yang sedang menjalankan desk/assistant.py (tanpa diri sendiri)."""
     try:
-        out = subprocess.run(
-            ["powershell", "-NoProfile", "-Command",
-             "Get-CimInstance Win32_Process -Filter \"Name like 'python%'\" | "
-             "Where-Object { $_.CommandLine -like '*assistant.py*' } | "
-             "Select-Object -ExpandProperty ProcessId"],
-            capture_output=True, text=True, timeout=40,
-        ).stdout or ""
-        me = os.getpid()
-        return [int(x) for x in re.findall(r"\d+", out) if int(x) != me]
+        sys.path.insert(0, str(ROOT))
+        from core.compat import running_pids
+        return running_pids("assistant.py", timeout=40)
     except Exception:
         return []
 
@@ -162,10 +170,12 @@ def main() -> int:
             print(f"suite tidak dikenal: {args.only}")
             return 2
     if args.list:
-        for name, need in suites:
-            print(f"  {name:24} {'butuh asisten mati' if need else ''}")
+        for name, need, plat in suites:
+            extra = "butuh asisten mati" if need else plat
+            print(f"  {name:24} {extra}")
         return 0
 
+    is_win = sys.platform == "win32"
     only_win = [s for s in suites if s[1]]
     others = [s for s in suites if not s[1]]
     ordered = others + only_win
@@ -179,10 +189,14 @@ def main() -> int:
     totals = [0, 0]
     rows = []
     try:
-        for name, needs_quiet in ordered:
+        for name, needs_quiet, plat in ordered:
             path = HERE / name
             if not path.exists():
                 rows.append((name, "LEWAT", "berkas tidak ada", "", ""))
+                continue
+            if plat != "any" and not is_win:
+                rows.append((name, "LEWAT", SKIP_REASON.get(plat, plat),
+                             "-", "-"))
                 continue
             if needs_quiet and running and not args.hotkey:
                 rows.append((name, "LEWAT",

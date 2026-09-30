@@ -1,5 +1,10 @@
 # LifeOS — Agent OS
 
+[![CI](https://github.com/aslamrosul/LifeOS/actions/workflows/ci.yml/badge.svg)](https://github.com/aslamrosul/LifeOS/actions/workflows/ci.yml)
+[![Rilis](https://img.shields.io/github/v/release/aslamrosul/LifeOS?label=rilis)](https://github.com/aslamrosul/LifeOS/releases/latest)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-blue)](#dukungan-sistem-operasi)
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/downloads/)
+
 Satu lapisan yang menyatukan **semua agent AI di laptop ini**: opencode, Cline,
 Antigravity, WorkBuddy, Claude, Codex, Gemini, Grok, Copilot, Kiro, Qoder, ZCode,
 n8n, Hermes, Pinokio, VS Code, dan JetBrains — ditambah repo git, logbook
@@ -24,18 +29,121 @@ butuh dua paket: `Pillow` + `pystray` — pasang dengan
 
 ---
 
-## Mulai cepat
+## Unduh (rilis)
+
+Buka **[Releases](https://github.com/aslamrosul/LifeOS/releases/latest)**, lalu
+ambil yang kamu butuhkan:
+
+| Berkas | Untuk siapa | Isi |
+|---|---|---|
+| `lifeos.exe` | Windows **tanpa** Python | CLI + daemon + dashboard dalam 1 berkas (~10 MB) |
+| `SHA256SUMS.txt` | semua | checksum untuk memastikan unduhan tidak rusak/berubah |
+| `Source code` (zip/tar.gz) | Linux, macOS, Windows | otomatis dibuat GitHub dari tag rilis |
+
+Verifikasi sebelum dipakai:
 
 ```powershell
-cd D:\01_Development\LifeOS
-
-python lifeos.py doctor      # cek kesehatan
-python lifeos.py scan        # pindai semua agent + repo + vault
-python lifeos.py serve --open # dashboard
+# Windows
+(Get-FileHash .\lifeos.exe -Algorithm SHA256).Hash.ToLower()
+Get-Content .\SHA256SUMS.txt
 ```
 
-Sudah terpasang autostart (scheduled task `LifeOS` + startup VBS). Tidak perlu
-jalankan manual lagi setelah login berikutnya.
+```bash
+# Linux / macOS
+sha256sum -c SHA256SUMS.txt
+```
+
+---
+
+## Dukungan sistem operasi
+
+| Kemampuan | Windows 10/11 | Linux | macOS |
+|---|---|---|---|
+| CLI `lifeos …` | ✅ | ✅ | ✅ |
+| Daemon + dashboard | ✅ | ✅ | ✅ |
+| Pemasang | `install/install.ps1` | `install/install.sh` | `install/install.sh` |
+| EXE tanpa Python | ✅ `lifeos.exe` | – (pakai Python) | – (pakai Python) |
+| Asisten desktop (overlay) | ✅ diuji penuh | 🔶 lintas platform | 🔶 lintas platform |
+| Ikon tray | ✅ | ✅ | ✅ |
+| Hotkey global `Ctrl+Alt+K` | ✅ `RegisterHotKey` | ⚠️ `pynput` (X11) | ⚠️ `pynput` + izin Accessibility |
+| Suite CI tiap push | seluruh suite (11 suite) | suite lintas platform | suite lintas platform |
+
+Legenda: ✅ diuji penuh · 🔶 kodenya lintas platform, diuji lewat CI pada
+tingkat CLI (butuh mesin Linux/macOS untuk uji GUI) · ⚠️ tergantung izin atau
+pustaka opsional — kalau tidak ada, LifeOS tetap jalan, hanya hotkey global
+yang mati (buka asisten dari tray).
+
+Kode OS berpusat di satu berkas: [`core/compat.py`](core/compat.py)
+(`no_console`, `open_path`, `find_browser`, `running_pids`, `launcher_hint`)
+dan [`desk/uikit.py::screen_size`](desk/uikit.py) — tidak ada lagi pemanggilan
+`ctypes.windll` yang tak terjaga.
+
+---
+
+## Mulai cepat
+
+### A. Windows — tanpa Python (EXE)
+
+1. Unduh `lifeos.exe` dari halaman [Releases](https://github.com/aslamrosul/LifeOS/releases/latest).
+2. Jalankan dari folder mana pun:
+
+```powershell
+.\lifeos.exe --version
+.\lifeos.exe doctor               # health check
+.\lifeos.exe status               # ringkasan hari
+.\lifeos.exe serve --open         # daemon + dashboard
+```
+
+EXE membawa seluruh inti (CLI, daemon, dashboard, Telegram) **tanpa** instalasi
+Python. Asisten desktop tetap butuh source + Python (poin B).
+
+### B. Windows — instalasi penuh (Python 3.10+)
+
+```powershell
+git clone https://github.com/aslamrosul/LifeOS.git
+cd LifeOS
+
+python -m pip install -r requirements.txt          # Pillow + pystray (asisten)
+powershell -ExecutionPolicy Bypass -File install\install.ps1 -Apply
+python lifeos.py scan                              # deteksi agent + repo
+python lifeos.py serve --open                      # dashboard
+wscript desk\start-assistant.vbs                   # overlay kucing
+```
+
+`install.ps1 -Apply` memasang tiga hal sekaligus: scheduled task (daemon +
+sinkronisasi tiap 30 menit), autostart saat login, dan `lifeos` ke user PATH.
+Tanpa `-Apply` script hanya menampilkan rencana (dry run).
+
+### C. Linux & macOS
+
+```bash
+git clone https://github.com/aslamrosul/LifeOS.git
+cd LifeOS
+
+sh install/install.sh              # dry run — tampilkan rencana dulu
+sh install/install.sh --apply      # shim `lifeos` di ~/.local/bin + daemon login
+
+lifeos doctor
+lifeos scan
+lifeos serve --open                # dashboard
+```
+
+Asisten desktop (opsional):
+
+```bash
+python3 -m pip install -r requirements.txt   # Pillow, pystray
+pip install pynput                           # hotkey global Ctrl+Alt+K
+sh desk/start-assistant.sh                   # latar belakang, log ~/.lifeos/logs
+```
+
+Catatan platform:
+
+- **Linux**: butuh `python3-tk` (`sudo apt install python3-tk python3-pil`).
+  Di Wayland hotkey global sering ditolak — asisten tetap terbuka dari tray.
+- **macOS**: berikan izin *Accessibility* ke Terminal/Python supaya `pynput`
+  boleh membaca tombol.
+- Pemasang tidak memasang paket apa pun; semua dependensi dipasang sendiri
+  lewat `pip` bila kamu mau asisten desktop.
 
 ---
 
@@ -198,6 +306,7 @@ LifeOS/
 ├── lifeos.py              CLI
 ├── core/
 │   ├── config.py          path & konfigurasi, secret handling
+│   ├── compat.py          jembatan OS: no_console / open_path / running_pids
 │   ├── log.py             logging + redaksi secret otomatis
 │   ├── db.py              index SQLite (WAL, thread-safe)
 │   ├── vault.py           Obsidian: baca/tulis/cari, atomic write
@@ -220,12 +329,19 @@ LifeOS/
 │   └── telegram.py        bot two-way
 ├── web/                   dashboard (tanpa build, tanpa CDN)
 ├── desk/                   asisten desktop — assistant.py + uikit/theme/charselect/hotkey/tray
+│   ├── start-assistant.vbs   peluncur Windows (tanpa konsol)
+│   └── start-assistant.sh     peluncur Linux/macOS (nohup)
 ├── tests/                  suite verifikasi + pemindai rahasia (CI)
+│   ├── verify_cli.py        suite lintas platform (tanpa Tk & Win32)
+│   └── run_all.py           runner: tag platform any/gui/win32
 ├── docs/asisten-desktop.md panduan asisten desktop
 ├── requirements.txt        Pillow + pystray (asisten) · pyflakes (gerbang CI)
 ├── tools/
 │   └── free-space.ps1     pembersihan C: (junction + cache)
-└── install/install.ps1    autostart + scheduled task
+└── install/
+    ├── install.ps1        Windows: scheduled task + autostart + PATH
+    ├── install.sh         Linux/macOS: shim `lifeos` + daemon systemd/launchd
+    └── build-exe.ps1      build lifeos.exe (PyInstaller) untuk Release
 ```
 
 ---
@@ -267,17 +383,30 @@ python -m agents.bridge     # preview jembatan
 
 ## Pengujian
 
-Sepuluh suite verifikasi (**317 pemeriksaan** lokal, **320 di CI**) menutup
-asisten desktop, skin & tema, layar pilih karakter (termasuk preset ukuran
-100/66/33), jendela/input, otak jawaban, hotkey, sampai backup/restore.
-Runner-nya memulihkan `~/.lifeos` (skin/kscale/tema) seperti semula — aman
-dijalankan kapan pun.
+**Sebelas suite verifikasi** (**340 pemeriksaan** lokal, **343 di CI** yang
+juga menjalankan suite hotkey) menutup asisten desktop, skin & tema, layar
+pilih karakter (termasuk preset ukuran 100/66/33), jendela/input, otak jawaban,
+hotkey, backup/restore, sampai **`verify_cli.py` — suite lintas platform yang
+hanya memakai CLI** (tanpa Tk, tanpa Win32, tanpa display). Runner-nya
+memulihkan `~/.lifeos` (skin/kscale/tema) seperti semula — aman dijalankan
+kapan pun.
 
-```powershell
+Tiap suite diberi tag platform di `tests/run_all.py`:
+
+| Tag | Arti | Contoh |
+|---|---|---|
+| `any` | jalan di Windows, Linux, macOS | `verify_cli`, `verify_backup`, `verify_brain_ph` |
+| `gui` | butuh Tk + display nyata | `verify_theme`, `verify_ui`, `verify_round3` |
+| `win32` | butuh API Windows | `verify_hotkey`, `verify_cs_scale`, `verify_charselect` |
+
+Suite yang tidak berlaku dicatat **LEWAT** (bukan gagal), jadi
+`run_all.py` tetap bisa dipakai di runner Linux/macOS.
+
+```bash
 python tests/run_all.py            # semua suite
 python tests/run_all.py --ci       # mode CI: screenshot dilewati
 python tests/run_all.py --only verify_theme
-python tests/run_all.py --list
+python tests/run_all.py --list     # daftar suite + kebutuhannya
 python tests/secret_scan.py        # tak ada token/key yang mau masuk repo
 ```
 
@@ -285,10 +414,17 @@ Catatan: suite `verify_hotkey` butuh asisten desktop **tidak berjalan**
 (Ctrl+Alt+K hanya boleh dipegang satu proses) — runner mendeteksi dan
 melewatkannya sendiri dengan peringatan.
 
-Tiap push ke `main` dijalankan pula oleh GitHub Actions
-(`.github/workflows/ci.yml`): kompilasi semua `.py`, **pyflakes** (menangkap
-nama tak terdefinisi/typo yang tak terlihat oleh kompilasi), pemindai rahasia,
-lalu seluruh suite di runner Windows.
+Tiap push ke `main` dijalankan oleh GitHub Actions
+(`.github/workflows/ci.yml`) di **tiga runner**:
+
+| Job | Runner | Isi |
+|---|---|---|
+| `verify` | `windows-latest` | kompilasi, pyflakes, pemindai rahasia, **seluruh suite** |
+| `portabel` | `ubuntu-latest` | compileall, pyflakes, secret scan, `install.sh` dry run, smoke CLI + daemon (HTTP 200), suite lintas platform |
+| `portabel` | `macos-latest` | sama persis dengan Ubuntu |
+
+Pyflakes adalah gerbang kualitas: ia menangkap nama tak terdefinisi/typo yang
+tak terlihat oleh kompilasi.
 
 ---
 
@@ -296,12 +432,18 @@ lalu seluruh suite di runner Windows.
 
 | Gejala | Penyebab & solusi |
 |---|---|
-| `lifeos` tidak dikenali | Terminal baru diperlukan setelah `install.ps1 -Apply -Path` |
+| `lifeos` tidak dikenali (Windows) | Terminal baru diperlukan setelah `install.ps1 -Apply -Path` |
+| `lifeos: command not found` (Linux/macOS) | `~/.local/bin` belum di PATH — buka shell baru atau `export PATH="$HOME/.local/bin:$PATH"` |
+| EXE membuka dashboard tapi asisten tidak ada | `lifeos.exe` hanya membawa inti; asisten desktop butuh source + Python (bagian B) |
 | Dashboard tidak terbuka | Port 8130 dipakai proses lain — `lifeos serve --port 8140` |
 | Telegram diam | `lifeos telegram test`; pastikan chat sudah `/start` ke bot |
 | Deteksi agent kurang | `lifeos scan`; katalog ada di `agents/registry.py` |
 | Log agent tidak masuk vault | `lifeos bridge status` untuk melihat agent mana yang terpasang |
 | Dialog Windows Script Host tiap login (`800A0408` / Invalid character) | BOM di berkas peluncur VBS — `lifeos doctor` cek baris `Launcher VBS`, lalu jalankan ulang `install/install.ps1 -Tasks` |
-| Asisten desktop tidak muncul | `wscript desk\start-assistant.vbs`; traceback disimpan di `~/.lifeos/logs/assistant.log` |
-| `Ctrl+Alt+K` tidak bereaksi | `lifeos doctor` → baris `Hotkey Ctrl+Alt+K` harus `ada` |
+| Asisten desktop tidak muncul (Windows) | `wscript desk\start-assistant.vbs`; traceback disimpan di `~/.lifeos/logs/assistant.log` |
+| Asisten desktop tidak muncul (Linux/macOS) | `sh desk/start-assistant.sh`; log di `~/.lifeos/logs/assistant.log`. Kurang paket: `python3-tk`, `Pillow`, `pystray` |
+| `Ctrl+Alt+K` tidak bereaksi (Windows) | `lifeos doctor` → baris `Hotkey Ctrl+Alt+K` harus `ada` |
+| `Ctrl+Alt+K` tidak bereaksi (Linux/macOS) | `pip install pynput`; di macOS beri izin Accessibility; di Wayland hotkey global memang sering ditolak — pakai tray |
+| `tkinter` tidak ditemukan (Linux) | `sudo apt install python3-tk` (Debian/Ubuntu) atau `sudo dnf install python3-tkinter` (Fedora) |
+| Daemon tidak jalan tiap login (Linux/macOS) | `systemctl --user status lifeos` / `launchctl print gui/$UID/com.lifeos.daemon`; ulangi `sh install/install.sh --apply` |
 | Data asisten mau dipindah/dipulihkan | `lifeos backup`, lalu `lifeos restore "<zip>" --yes` (daemon harus mati) |

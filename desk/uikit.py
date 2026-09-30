@@ -6,6 +6,7 @@ fungsi murni — tak ada yang di-rebind apply_theme(), jadi aman diimpor oleh
 assistant.py maupun modul mixin.
 """
 import ctypes
+import sys
 from pathlib import Path
 
 ASSETS = Path(__file__).resolve().parent / "assets"
@@ -15,11 +16,58 @@ SKIN_FILE = Path.home() / ".lifeos" / "skin.txt"
 KSCALE_FILE = Path.home() / ".lifeos" / "kscale.txt"
 SKINS = ("kucing", "komik", "aplikasi")
 
+_SCREEN_CACHE: tuple[int, int] | None = None
+
+
 def _scale() -> float:
+    # GetDpiForSystem = Win32; Linux/macOS ikut skala desktop masing-masing
+    # (Tk membaca DPI-nya sendiri lewat Xft.dpi / display scaling).
+    if sys.platform != "win32":
+        return 1.0
     try:
         return ctypes.windll.user32.GetDpiForSystem() / 96.0
     except Exception:
         return 1.0
+
+
+def screen_size(root=None) -> tuple[int, int]:
+    """(lebar, tinggi) layar dalam piksel — lintas platform.
+
+    Windows: GetSystemMetrics (piksel fisik, stabil walau proses belum DPI-aware).
+    Selain itu: Tk (`root` bila ada, default root bila ada, lalu Tk sekali buat
+    untuk mengukur). Tak ada yang diukur = 1920x1080 — cuma dipakai untuk
+    menentukan posisi default, jadi nilai cadangan tak merusak apa pun.
+    """
+    global _SCREEN_CACHE
+    if sys.platform == "win32":
+        try:
+            u32 = ctypes.windll.user32
+            return int(u32.GetSystemMetrics(0)), int(u32.GetSystemMetrics(1))
+        except Exception:
+            pass
+    if root is not None:
+        try:
+            return int(root.winfo_screenwidth()), int(root.winfo_screenheight())
+        except Exception:
+            pass
+    if _SCREEN_CACHE:
+        return _SCREEN_CACHE
+    try:
+        import tkinter as _tk
+
+        probe = getattr(_tk, "_default_root", None)
+        if probe is None:
+            probe = _tk.Tk()
+            probe.withdraw()
+            probe._lifeos_probe = True            # type: ignore[attr-defined]
+        size = (int(probe.winfo_screenwidth()), int(probe.winfo_screenheight()))
+        if getattr(probe, "_lifeos_probe", False):
+            probe.destroy()
+        _SCREEN_CACHE = size
+        return size
+    except Exception:
+        pass
+    return 1920, 1080
 
 
 def load_skin() -> str:

@@ -29,7 +29,6 @@ from __future__ import annotations
 import calendar
 import datetime as _dt
 import html
-import os
 import re
 import shutil
 import subprocess
@@ -464,14 +463,10 @@ def render_html(
 
 
 def _find_browser() -> str:
-    for candidate in CHROME_CANDIDATES:
-        if Path(candidate).exists():
-            return candidate
-    for name in ("chrome", "msedge", "chrome.exe", "msedge.exe"):
-        found = shutil.which(name)
-        if found:
-            return found
-    return ""
+    """Chrome/Edge/Chromium — jalur Windows tetap, ditambah nama PATH POSIX."""
+    from core.compat import find_browser
+
+    return find_browser()
 
 
 def pdf(
@@ -563,15 +558,13 @@ def pdf(
 
 
 def open_in_viewer(path: str | Path) -> bool:
-    """Hand a file to the default Windows application."""
+    """Hand a file to the OS default application (Windows/macOS/Linux)."""
     target = Path(path)
     if not target.exists():
         return False
-    try:
-        os.startfile(str(target))  # type: ignore[attr-defined]
-        return True
-    except (OSError, AttributeError):
-        return False
+    from core.compat import open_path
+
+    return open_path(target)
 
 
 if __name__ == "__main__":  # pragma: no cover
