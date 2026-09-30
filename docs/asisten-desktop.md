@@ -1,0 +1,220 @@
+# Asisten desktop (`desk/`)
+
+Overlay kecil di atas layar: jendela transparan berbentuk kucing/bunny yang
+bisa diajak ngobrol, plus jendela gaya aplikasi dengan sidebar. Jawabannya
+datang dari model yang dipilih (otak yang sama dengan Telegram & dashboard).
+
+```
+kucing (overlay)  ── tampil di atas semua jendela, selalu topmost
+komik             ── versi kecil bergaya panel komik
+aplikasi          ── jendela lebar: sidebar + chat, gaya aplikasi
+```
+
+Syarat: `Pillow` + `pystray` (satu-satunya bagian LifeOS yang tidak stdlib):
+
+```powershell
+python -m pip install -r requirements.txt
+```
+
+---
+
+## Menjalankan
+
+```powershell
+# cara resmi (tanpa jendela konsol)
+wscript "D:\01_Development\LifeOS\desk\start-assistant.vbs"
+
+# atau langsung, dengan pilihan skin & ukuran jendela
+python desk\assistant.py --skin kucing
+python desk\assistant.py 900x620
+```
+
+Autostart login **hanya untuk daemon** (dashboard + pengingat + Telegram)
+lewat scheduled task `LifeOS` dan `%APPDATA%\...\Startup\LifeOS.vbs`.
+Asisten desktop sengaja dimulai manual — ia proses GUI, jadi dia yang menentukan
+kapan layar dipakai.
+
+Selesai pakai **menu tray → Keluar**. `✕` dan `–` di jendela hanya
+*menyembunyikan*; proses tetap hidup supaya bisa dipanggil lagi lewat ikon tray
+atau `Ctrl+Alt+K`.
+
+---
+
+## Tombol di layar
+
+| Tombol | Fungsi |
+|---|---|
+| `✕`, `–` | sembunyikan (proses tetap hidup) |
+| `⛶` | buka penuh / kembalikan kecil |
+| `🎨` | ganti skin (kucing ↔ komik) |
+| `📐` | menu ukuran **100% / 66% / 33%** |
+| `🎭` | layar pilih karakter |
+| `📱` | buka Telegram (skin komik) |
+| grip ▨ kanan-bawah | seret = ubah ukuran (tersimpan), klik ganda = reset 100% |
+| `Ctrl+Alt+K` | global: sembunyikan / tampilkan kembali |
+
+Di skin **aplikasi**, pemilih karakter ada di sidebar: **🎮 Pilih Karakter**.
+
+### Ukuran
+
+Ukuran overlay mengikuti satu faktor tunggal, `kscale`, tersimpan di
+`~/.lifeos/kscale.txt`:
+
+- preset `📐`: 100% → 0,901 (layar sempit ikut mengecil), 66%, 33%
+- seret grip: bebas, di-clamp `0,33`–`2,2`
+- klik ganda grip: reset 100%
+- layar pilih karakter ikut faktor yang sama (`desain × kscale`), jadi
+  karakter tidak pernah lebih besar dari layar
+
+---
+
+## Skin
+
+Tiga skin, pilih lewat `--skin`, tombol `🎨`, atau `~/.lifeos/skin.txt`:
+
+| Skin | Catatan |
+|---|---|
+| `kucing` | overlay transparan (color-key), Iron Cat idle GIF |
+| `komik` | versi kecil, panel komik, tombol bar atas |
+| `aplikasi` | sidebar krem + panel chat gelap, halaman Settings |
+
+---
+
+## Tema & karakter
+
+Preset: **Iron Cat** (oren) dan **Bunny** (pink) — keduanya tersimpan di
+`~/.lifeos/theme.json`. Pemilih karakter (`🎭` / 🎮 Pilih Karakter) = layar
+gaya game yang **memilih karakter = memasang temanya**, digambar 100% oleh kode
+canvas Tk dan hanya memakai `cat.png` + `bunny.png` (tiap perubahan ukuran
+jendela menggambar ulang otomatis).
+
+Yang bisa dikustom dari halaman **Settings** (skin aplikasi):
+
+- warna aksen (tulisan oranye / warna judul)
+- wallpaper sidebar (gambar sendiri, atau polos)
+- foto profil, idle GIF overlay
+- teks sapaan + kartu "Motivasi Hari Ini"
+
+Semua tersimpan di `theme.json`, dipakai ulang pada login berikutnya.
+
+### Model jawaban
+
+Menu `☰` (atau baris Model di Settings) memilih model; pilihannya tersimpan di
+`~/.lifeos/model.txt`. Daftar model gratis ditarik ke `~/.lifeos/freemodels.json`.
+
+---
+
+## Struktur modul
+
+Pemekaran 2026-09-30: `assistant.py` 3.311 baris dipecah murni **secara
+struktural** (kode dipindah apa adanya), perilaku tidak berubah.
+
+| Berkas | Isi |
+|---|---|
+| `assistant.py` (~2.370) | inti: `class Assistant` — overlay kucing/komik, sidebar aplikasi, chat, IPC, settings, `log_crash`, `__main__` |
+| `uikit.py` | konstan bersama: path, skala DPI, geometri, warna statis, state skin/ukuran, helper warna |
+| `theme.py` | data tema (`THEME`, `DEFAULT_THEME`, `BUNNY`, `THEME_FILE`) — `THEME` dimutasi di tempat, tidak pernah di-rebind |
+| `charselect.py` | `CharSelectMixin`: layar pilih karakter (`CS_*`, `_cs_*`) |
+| `hotkey.py` | `HotkeyMixin`: `RegisterHotKey` + fallback polling + `_combo_pressed` |
+| `tray.py` | `TrayMixin`: ikon tray pystray |
+| `alarm.py`, `ringtone.py` | alarm & nada dering |
+| `start-assistant.vbs` | peluncur tanpa konsol |
+
+Modul di `desk/` diimpor sebagai paket datar (`from uikit import ...`) karena
+`desk/` bukan package — `sys.path` memuat folder `desk/`.
+
+---
+
+## Hotkey & tray
+
+- **Utama**: `RegisterHotKey` di thread sendiri (`Ctrl+Alt+K`, `MOD_NOREPEAT`)
+  — nol CPU, WM_HOTKEY dikirim ke jendela tak terlihat berjudul
+  **"LifeOS Hotkey"** (kelas `LifeOSHotkeyWnd`).
+- **Cadangan**: kalau kombinasi sudah terpegang proses lain, jatuh ke polling
+  tiap 50 ms lewat `GetAsyncKeyState`.
+- **Tray**: `pystray` opsional — kalau tidak terpasang, asisten tetap jalan
+  dan hotkey tetap berfungsi.
+
+---
+
+## Diagnosa
+
+```powershell
+python lifeos.py doctor
+```
+
+Pemeriksaan yang menyentuh asisten:
+
+| Item | Arti |
+|---|---|
+| `Daemon (dashboard)` | `GET http://127.0.0.1:8130/` dijawab |
+| `Asisten desktop` | PID proses `assistant.py` (WMI) |
+| `Hotkey Ctrl+Alt+K` | jendela "LifeOS Hotkey" ada — jendela hanya dibuat kalau `RegisterHotKey` **sukses**, jadi ini bukti terdaftar tanpa perlu menekan tombolnya |
+| `Launcher VBS` | `lifeos-daemon.vbs` & `Startup\LifeOS.vbs` bebas BOM |
+
+### Log crash
+
+Asisten hampir selalu dibuka tanpa console, jadi traceback yang dicetak ke
+`stderr` lenyap tak terlihat. Semua fatal ditulis ke:
+
+```
+~/.lifeos/logs/assistant.log      (rotasi 512 KB → assistant.log.old)
+```
+
+Yang dicatat: exception di `__main__`, **dan** exception di dalam callback Tk
+(`report_callback_exception`) — penyebab paling sering jendela tiba-tiba hilang.
+
+### VBS: "Invalid character / 800A0408"
+
+BOM (`EF BB BF`) di depan `.vbs` membuat WSH gagal kompil di Line 1 Char 1 —
+dialog Windows Script Host muncul tiap login. Penyebabnya penulisan
+`UTF8Encoding $true` di installer; kini `install.ps1` menulis **tanpa BOM**
+(`UTF8Encoding $false`) dan `doctor` memeriksanya. Kalau muncul lagi:
+
+```powershell
+# hapus BOM pada dua berkas peluncur
+foreach ($f in "$pwd\lifeos-daemon.vbs",
+  "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\LifeOS.vbs") {
+  if (Test-Path $f) {
+    $b = [IO.File]::ReadAllBytes($f)
+    if ($b[0] -eq 0xEF) { [IO.File]::WriteAllBytes($f, $b[3..($b.Length-1)]) }
+  }
+}
+```
+
+---
+
+## Cadangan data asisten
+
+Semua state asisten hidup di `~/.lifeos` (skin, ukuran, tema, model, DB, log):
+
+```powershell
+python lifeos.py backup                      # zip; rahasia TIDAK ikut
+python lifeos.py backup --with-secrets       # ikut secrets.json (hati-hati)
+python lifeos.py restore "<zip>" --yes       # daemon harus mati
+python lifeos.py restore "<zip>" --yes --force
+```
+
+- DB disalin lewat API backup SQLite (konsisten walau daemon menulis), WAL/SHM
+  tidak ikut dan dibuang saat dipulihkan.
+- `restore` menolak selama daemon hidup (port 8130) — menimpa DB yang sedang
+  dipakai = korupsi.
+- Sebelum menimpa, state sekarang otomatis dicadangkan lebih dulu.
+- `logs/` ikut diarsipkan tapi tidak pernah ditulis balik.
+
+---
+
+## Verifikasi
+
+```powershell
+python tests/run_all.py              # 10 suite, 315 pemeriksaan
+python tests/run_all.py --ci         # mode CI: screenshot dilewati
+python -m pyflakes desk lifeos.py core/backup.py tests   # gerbang CI
+```
+
+Suite yang menyentuh asisten desktop: `verify_ui`, `verify_theme`,
+`verify_charselect`, `verify_cs_scale`, `verify_scroll`, `verify_win`,
+`verify_round3`, `verify_hotkey`, `verify_backup`.
+
+`verify_hotkey` butuh asisten **tidak berjalan** (hotkey hanya boleh dipegang
+satu proses) — runner mendeteksi dan melewatkannya sendiri.

@@ -74,6 +74,11 @@ lifeos wa ttd --pembimbing "..." --copy
 lifeos search "logbook"
 lifeos bridge                 # pasang aturan LifeOS ke semua agent
 lifeos bridge status          # agent mana yang sudah terpasang
+lifeos --version              # versi aplikasi
+
+# Cadangan data (~/.lifeos: DB, tema, skin, ukuran — rahasia tidak ikut)
+lifeos backup                 # zip ke ~/.lifeos-backups
+lifeos restore "<zip>" --yes  # pulihkan; daemon harus mati (--force bila perlu)
 ```
 
 `--json` tersedia di hampir semua perintah untuk dipakai agent lain.
@@ -156,6 +161,14 @@ besok pagi                → sekali, besok 08:00
 tiap minggu Senin         → FREQ=WEEKLY;BYDAY=MO
 ```
 
+### 7. Asisten desktop
+
+Overlay kucing transparan di atas semua jendela (skin `kucing` / `komik` /
+`aplikasi`), ukuran mengikuti satu faktor `kscale` — preset **100% / 66% / 33%**
+lewat tombol 📐, seret grip untuk bebas. Ada tray, hotkey global `Ctrl+Alt+K`,
+dan layar pilih karakter (Iron Cat / Bunny) yang digambar penuh oleh kode.
+Panduan lengkap: [`docs/asisten-desktop.md`](docs/asisten-desktop.md).
+
 ---
 
 ## Agent bridge
@@ -189,6 +202,7 @@ LifeOS/
 │   ├── vault.py           Obsidian: baca/tulis/cari, atomic write
 │   ├── frontmatter.py     parser YAML subset (round-trip safe)
 │   ├── sync.py            orkestrasi scan 4 tahap
+│   ├── backup.py          cadangan & pemulihan ~/.lifeos (zip)
 │   └── server.py          HTTP API + static, loopback-only
 ├── agents/
 │   ├── registry.py        katalog 24 agent
@@ -204,9 +218,10 @@ LifeOS/
 ├── notify/
 │   └── telegram.py        bot two-way
 ├── web/                   dashboard (tanpa build, tanpa CDN)
-├── desk/                   asisten desktop: skin, tema, tray, hotkey, karakter
+├── desk/                   asisten desktop — assistant.py + uikit/theme/charselect/hotkey/tray
 ├── tests/                  suite verifikasi + pemindai rahasia (CI)
-├── requirements.txt        Pillow + pystray — hanya untuk asisten desktop
+├── docs/asisten-desktop.md panduan asisten desktop
+├── requirements.txt        Pillow + pystray (asisten) · pyflakes (gerbang CI)
 ├── tools/
 │   └── free-space.ps1     pembersihan C: (junction + cache)
 └── install/install.ps1    autostart + scheduled task
@@ -251,8 +266,9 @@ python -m agents.bridge     # preview jembatan
 
 ## Pengujian
 
-Sembilan suite verifikasi (271 pemeriksaan) menutup asisten desktop, skin &
-tema, layar pilih karakter, jendela/input, otak jawaban, sampai hotkey.
+Sepuluh suite verifikasi (**315 pemeriksaan** lokal, **318 di CI**) menutup
+asisten desktop, skin & tema, layar pilih karakter (termasuk preset ukuran
+100/66/33), jendela/input, otak jawaban, hotkey, sampai backup/restore.
 Runner-nya memulihkan `~/.lifeos` (skin/kscale/tema) seperti semula — aman
 dijalankan kapan pun.
 
@@ -269,8 +285,9 @@ Catatan: suite `verify_hotkey` butuh asisten desktop **tidak berjalan**
 melewatkannya sendiri dengan peringatan.
 
 Tiap push ke `main` dijalankan pula oleh GitHub Actions
-(`.github/workflows/ci.yml`): kompilasi semua `.py`, pemindai rahasia, lalu
-seluruh suite di runner Windows.
+(`.github/workflows/ci.yml`): kompilasi semua `.py`, **pyflakes** (menangkap
+nama tak terdefinisi/typo yang tak terlihat oleh kompilasi), pemindai rahasia,
+lalu seluruh suite di runner Windows.
 
 ---
 
@@ -283,3 +300,7 @@ seluruh suite di runner Windows.
 | Telegram diam | `lifeos telegram test`; pastikan chat sudah `/start` ke bot |
 | Deteksi agent kurang | `lifeos scan`; katalog ada di `agents/registry.py` |
 | Log agent tidak masuk vault | `lifeos bridge status` untuk melihat agent mana yang terpasang |
+| Dialog Windows Script Host tiap login (`800A0408` / Invalid character) | BOM di berkas peluncur VBS — `lifeos doctor` cek baris `Launcher VBS`, lalu jalankan ulang `install/install.ps1 -Tasks` |
+| Asisten desktop tidak muncul | `wscript desk\start-assistant.vbs`; traceback disimpan di `~/.lifeos/logs/assistant.log` |
+| `Ctrl+Alt+K` tidak bereaksi | `lifeos doctor` → baris `Hotkey Ctrl+Alt+K` harus `ada` |
+| Data asisten mau dipindah/dipulihkan | `lifeos backup`, lalu `lifeos restore "<zip>" --yes` (daemon harus mati) |
