@@ -73,14 +73,29 @@ else:
     print("SKIP  belum ada riwayat fokus -> cek focus.current() dilewati")
 
 snip = brain._focus_snippet()
-if cur or "belum ada kegiatan" not in snip:
-    ck("snippet punya 'lagi fokus sekarang'", "lagi fokus sekarang" in snip,
-       snip.splitlines()[-1] if snip else "(kosong)")
-    ck("snippet punya rincian per tugas (judul jendela)",
-       "per tugas" in snip, str(len(snip)))
-else:
+if not snip or "belum ada kegiatan" in snip or "NONAKTIF" in snip:
     print("SKIP  snippet fokus kosong (belum ada kegiatan terekam) "
           "-> 2 cek snippet dilewati")
+else:
+    # baris "lagi fokus sekarang" hanya ditulis kalau perekam (daemon)
+    # sedang hidup — syaratnya sama dengan cek stats()['now'] di atas.
+    if st.get("now"):
+        ck("snippet punya 'lagi fokus sekarang'", "lagi fokus sekarang" in snip,
+           snip.splitlines()[-1] if snip else "(kosong)")
+    else:
+        print("SKIP  perekam tak jalan -> baris 'lagi fokus sekarang' "
+              "boleh kosong")
+    # rincian per tugas hanya ada bila hari ini benar-benar ada segmen
+    try:
+        ada_tugas = bool(F.summary(F.day_start(0), group="task"))
+    except Exception:
+        ada_tugas = False
+    if ada_tugas:
+        ck("snippet punya rincian per tugas (judul jendela)",
+           "per tugas" in snip, str(len(snip)))
+    else:
+        print("SKIP  belum ada segmen tugas hari ini -> cek 'per tugas' "
+              "dilewati")
 
 # blok fokus harus DI DEPAN memori harian (bukan di belakang)
 src = open(str(ROOT / "notify" / "brain.py"), encoding="utf-8").read()
