@@ -307,8 +307,13 @@ def _llm(question: str, memory: str) -> str:
     raise last or RuntimeError("semua model gagal")
 
 
-def chat(text: str) -> str:
-    """Jawab chat biasa + catat ke daily note. Selalu balikan string."""
+def chat(text: str, channel: str = "telegram") -> str:
+    """Jawab chat biasa + catat ke daily note dan index aktivitas.
+
+    Selalu balikan string. Salinan *penuh* Q/A masuk tabel ``activity``
+    (``kind='chat'``) supaya riwayat bisa disinkron ke dashboard/APK lewat
+    ``/api/activity`` — daily note tetap hanya cuplikan agar mudah dibaca.
+    """
     vault = get_vault()
     clean = text.strip()
 
@@ -316,7 +321,18 @@ def chat(text: str) -> str:
         from modules import tasks as task_mod
 
         record = task_mod.add(clean, source="telegram", kind="reminder")
-        return f"✅ Siap, kuingat.\n\n*{html.escape(record['title'])}*"
+        reply = f"✅ Siap, kuingat.\n\n*{html.escape(record['title'])}*"
+        try:
+            from core.db import get_db
+
+            get_db().add_activity(
+                "chat", clean[:120] or "(pengingat)",
+                source=channel, detail=f"Q: {clean}\nA: {reply}",
+                project="umum",
+            )
+        except Exception:
+            pass
+        return reply
 
     # blok fokus DULU di depan: kalau di belakang, model lebih percaya
     # catatan harian lama ("Dari riwayat terakhir...") dan fokus terabaikan.
@@ -334,6 +350,18 @@ def chat(text: str) -> str:
     try:
         vault.touch_daily(f"- {wib().strftime('%H:%M')} 💬 Q: {clean[:150]}")
         vault.touch_daily(f"  A: {answer[:200]}")
+    except Exception:
+        pass
+    try:
+        from core.db import get_db
+
+        get_db().add_activity(
+            "chat",
+            clean[:120] or "(kosong)",
+            source=channel,
+            detail=f"Q: {clean}\nA: {answer}",
+            project="umum",
+        )
     except Exception:
         pass
     return answer

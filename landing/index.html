@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LifeOS — Sistem Operasi Pribadi untuk Semua Agent AI</title>
+<meta name="description" content="LifeOS menyatukan semua agent AI di laptopmu — opencode, Claude, Codex, dan 20+ lainnya — plus pengingat, logbook, insight, dan vault Obsidian. Nol dependensi, Windows/Linux/macOS.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23f5a524'/><text x='16' y='23' font-size='19' text-anchor='middle'>🐱</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="stars" aria-hidden="true"></div>
+
+<header class="nav">
+  <a class="brand" href="#atas"><span class="brand-cat" aria-hidden="true"></span>LifeOS</a>
+  <nav>
+    <a href="#fitur">Fitur</a>
+    <a href="#unduh">Unduh</a>
+    <a href="#pasang">Pasang</a>
+    <a href="#faq">FAQ</a>
+  </nav>
+  <a class="btn small" href="https://github.com/aslamrosul/LifeOS">GitHub</a>
+</header>
+
+<main id="atas">
+  <!-- ================= HERO ================= -->
+  <section class="hero">
+    <div class="asya-wrap" aria-hidden="true">
+      <div class="asya"></div>
+      <div class="asya-shadow"></div>
+      <p class="asya-name">▲ ASYA ▲</p>
+    </div>
+    <div class="hero-text">
+      <p class="kicker">★ SISTEM OPERASI PRIBADI ★</p>
+      <h1>Satu atap untuk <span class="hl">semua agent AI</span> di laptopmu.</h1>
+      <p class="sub">LifeOS menyatukan opencode, Claude, Codex, Cline, dan 20+ agent lainnya —
+        plus pengingat bahasa Indonesia, logbook magang, insight, dan vault Obsidian.
+        Inti CLI <b>nol dependensi</b>, ~25&nbsp;MB RAM.</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/aslamrosul/LifeOS/releases/latest">⬇ Unduh gratis</a>
+        <a class="btn" href="#pasang">Cara pasang</a>
+      </div>
+      <p class="plat">🪟 Windows · 🐧 Linux · 🍎 macOS</p>
+    </div>
+  </section>
+
+  <!-- ================= STATS ================= -->
+  <section class="stats">
+    <div class="stat"><b>24</b><span>agent AI terdeteksi</span></div>
+    <div class="stat"><b>0</b><span>dependensi inti</span></div>
+    <div class="stat"><b>~25MB</b><span>RAM saat jalan</span></div>
+    <div class="stat"><b>3</b><span>OS didukung</span></div>
+  </section>
+
+  <!-- ================= FITUR ================= -->
+  <section id="fitur" class="block">
+    <h2>▶ Fitur</h2>
+    <div class="grid">
+      <div class="card"><h3>🤖 24 Agent, satu index</h3><p>Deteksi filesystem tanpa efek samping. Riwayat sesi SQLite, JSONL, dan file — semua terbaca dalam milidetik.</p></div>
+      <div class="card"><h3>💬 Telegram two-way</h3><p>Bukan cuma notifikasi: <code>/task</code>, <code>/note</code>, <code>/pdf</code>, kirim <b>foto</b> langsung masuk Obsidian. Chat biasa dijawab otak + memori vault.</p></div>
+      <div class="card"><h3>📷 Gambar masuk vault</h3><p>Screenshot <b>Ctrl+V</b>, drag-&amp;-drop di dashboard, foto Telegram, tempel clipboard di asisten — semua tersimpan ke <code>90_Assets</code> + embed otomatis.</p></div>
+      <div class="card"><h3>⏰ Pengingat Indonesia</h3><p>"Besok jam 9", "setiap tanggal 25", "tiap minggu Senin" — paham bahasa sehari-hari, berulang via RRULE.</p></div>
+      <div class="card"><h3>📘 Logbook magang</h3><p>Siklus bulanan, PDF siap cetak via Chrome headless, 5 template WhatsApp terisi otomatis.</p></div>
+      <div class="card"><h3>🐱 Asisten desktop</h3><p>Overlay kucing transparan, hotkey <code>Ctrl+Alt+K</code>, tray, tema Iron Cat &amp; Bunny, chat + lampiran file.</p></div>
+    </div>
+  </section>
+
+  <!-- ================= UNDUH ================= -->
+  <section id="unduh" class="block">
+    <h2>▶ Unduh</h2>
+    <div class="grid">
+      <div class="card os">
+        <h3>🪟 Windows</h3>
+        <p><code>lifeos.exe</code> — tanpa Python, CLI + daemon + dashboard 1 berkas.</p>
+        <a class="btn primary small" href="https://github.com/aslamrosul/LifeOS/releases/latest">lifeos.exe</a>
+      </div>
+      <div class="card os">
+        <h3>🍎 macOS</h3>
+        <p><code>lifeos-*-macos.tar.gz</code> — butuh Python 3.10+ sistem.</p>
+        <a class="btn primary small" href="https://github.com/aslamrosul/LifeOS/releases/latest">tarball macOS</a>
+      </div>
+      <div class="card os">
+        <h3>🐧 Linux</h3>
+        <p><code>lifeos-*-linux.tar.gz</code> — butuh Python 3.10+ sistem.</p>
+        <a class="btn primary small" href="https://github.com/aslamrosul/LifeOS/releases/latest">tarball Linux</a>
+      </div>
+    </div>
+    <p class="note">Verifikasi checksum <code>SHA256SUMS</code> di tiap halaman rilis. Rilis dibuat otomatis tiap tag <code>v*</code> — lihat <code>CONTRIBUTING.md</code>.</p>
+  </section>
+
+  <!-- ================= PASANG ================= -->
+  <section id="pasang" class="block">
+    <h2>▶ Pasang dalam 2 menit</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>Windows (EXE)</h3>
+<pre><code>.\lifeos.exe doctor
+.\lifeos.exe serve --open</code></pre>
+      </div>
+      <div class="card">
+        <h3>Windows (source)</h3>
+<pre><code>git clone https://github.com/aslamrosul/LifeOS.git
+cd LifeOS
+install\install.ps1 -Apply</code></pre>
+      </div>
+      <div class="card">
+        <h3>Linux &amp; macOS</h3>
+<pre><code>git clone https://github.com/aslamrosul/LifeOS.git
+cd LifeOS
+sh install/install.sh --apply
+lifeos serve --open</code></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= FAQ ================= -->
+  <section id="faq" class="block">
+    <h2>▶ FAQ</h2>
+    <dl class="faq">
+      <dt>Apakah gratis?</dt>
+      <dd>Ya, selamanya. Inti LifeOS hanya butuh Python — tanpa langganan, tanpa telemetri.</dd>
+      <dt>Dataku di mana?</dt>
+      <dd>Di laptopmu: vault Obsidian (markdown biasa) + index SQLite lokal. Tidak ada cloud LifeOS.</dd>
+      <dt>Chat AI-nya pakai apa?</dt>
+      <dd>Otak ngobrol opsional via OpenRouter (kunci milikmu). Tanpa kunci, semua fitur non-AI tetap jalan penuh.</dd>
+      <dt>Siapa Asya?</dt>
+      <dd>Maskot kucing pixel LifeOS — versi mungil dari Iron Cat, asisten overlay desktop.</dd>
+    </dl>
+  </section>
+</main>
+
+<footer>
+  <p>LifeOS · dibuat dengan 🐱 dan Python stdlib · <a href="https://github.com/aslamrosul/LifeOS">GitHub</a> · <a href="https://github.com/aslamrosul/LifeOS/releases/latest">Rilis</a></p>
+</footer>
+</body>
+</html>

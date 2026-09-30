@@ -224,6 +224,49 @@ class Vault:
             self._atomic_write(path, body + clean + "\n")
         return path
 
+    # -- assets (gambar/file dari paste, drag-drop, Telegram, asisten) ----- #
+    ASSET_EXTS = {
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp",
+        ".pdf", ".mp4", ".mp3", ".wav",
+        ".txt", ".md", ".log", ".csv", ".json",
+    }
+    ASSET_MAX_BYTES = 8 * 1024 * 1024
+
+    def save_asset(self, data: bytes, filename: str) -> Path:
+        """Simpan biner ke ``90_Assets`` dengan nama unik. Kembalikan path.
+
+        Menolak ekstensi di luar ``ASSET_EXTS`` dan data > 8 MB supaya vault
+        tidak jadi tempat sampah biner. Penulisan atomik seperti note.
+        """
+        if not data:
+            raise ValueError("data aset kosong")
+        if len(data) > self.ASSET_MAX_BYTES:
+            raise ValueError(f"aset {len(data)} byte melebihi 8 MB")
+        suffix = Path(filename or "").suffix.lower()
+        if suffix not in self.ASSET_EXTS:
+            raise ValueError(f"ekstensi '{suffix or '?'}' tidak diizinkan")
+        stem = slugify(Path(filename).stem or "aset") or "aset"
+        stamp = wib_compact()
+        folder = self.folder("assets")
+        folder.mkdir(parents=True, exist_ok=True)
+        for attempt in range(100):
+            tail = "" if attempt == 0 else f"-{attempt}"
+            path = folder / f"{stamp}-{stem}{tail}{suffix}"
+            if not path.exists():
+                break
+        tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
+        try:
+            tmp.write_bytes(data)
+            os.replace(tmp, path)
+        finally:
+            if tmp.exists():
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
+        log.info("aset disimpan: %s (%d byte)", path.name, len(data))
+        return path
+
     def log_task(
         self,
         *,

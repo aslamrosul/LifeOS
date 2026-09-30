@@ -1,0 +1,20 @@
+{
+    "shifts":  [
+                   {
+                       "aktif":  true,
+                       "batasJam":  4,
+                       "berhentiJam":  0,
+                       "jam":  "20:30",
+                       "nama":  "Malam",
+                       "task":  "LifeOS-Rodi"
+                   },
+                   {
+                       "aktif":  true,
+                       "batasJam":  5,
+                       "berhentiJam":  8,
+                       "jam":  "03:00",
+                       "nama":  "Pagi",
+                       "task":  "LifeOS-Rodi-Pagi"
+                   }
+               ]
+}

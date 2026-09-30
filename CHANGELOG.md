@@ -4,6 +4,29 @@ Perubahan penting LifeOS. Format mengikuti
 [Keep a Changelog](https://keepachangelog.com/id/1.1.0/); nomor versi sama
 dengan `APP_VERSION` di `core/config.py`.
 
+## [1.1.0] - 2026-10-01
+
+### Ditambahkan
+
+- **Gambar masuk vault**: screenshot **Ctrl+V** + drag-&-drop di dashboard
+  (`POST /api/upload` -> `90_Assets` + embed `![[...]]` otomatis), terima
+  **foto Telegram** (unduh via `getFile`, caption jadi catatan), tempel gambar
+  clipboard di asisten desktop (`Ctrl+V` via `ImageGrab`, lampiran gambar
+  disalin ke vault saat kirim). Batas 8 MB/berkas, ekstensi allowlist.
+- **Rilis 3 OS otomatis** (`.github/workflows/release.yml`, tiap tag `v*`):
+  `lifeos.exe` (Windows, PyInstaller), tarball macOS + Linux
+  (`install/build-dist.sh`), halaman Release terisi tabel pasang + checksum.
+- **Landing page** (`landing/`, tema pixel Asya: kucing box-shadow
+  berkedip, tanpa build step) + workflow `Landing Pages` (manual) ke GitHub
+  Pages.
+- **`SECURITY.md` / `CONTRIBUTING.md`**, tabel unduhan per OS di README.
+- **Server tanpa reverse-DNS** (`LifeOSServer`): `server_bind` tidak lagi
+  memanggil `socket.getfqdn()` sebelum `listen()` — startup tidak bisa
+  digantung resolver rusak (terutama macOS).
+- **Riwayat chat Telegram** utuh di tabel `activity` (`kind='chat'`,
+  teks penuh Q/A) sehingga bisa ditarik dashboard/APK via `/api/activity`;
+  daily note tetap cuplikan.
+
 ## [1.0.0] - 2026-09-30
 
 Rilis pertama. Sebelum tanggal ini riwayat perubahan belum diarsipkan di sini —

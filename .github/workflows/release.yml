@@ -1,0 +1,125 @@
+# Rilis LifeOS — jalan tiap tag `v*` (mis. `v1.1.0`).
+#
+# Hasil: satu halaman GitHub Release berisi tiga artefak siap pasang:
+#   lifeos.exe                  Windows tanpa Python (PyInstaller onefile)
+#   lifeos-<ver>-macos.tar.gz   macOS (Python 3.10+ sistem)
+#   lifeos-<ver>-linux.tar.gz   Linux (Python 3.10+ sistem)
+# plus SHA256SUMS untuk tiap artefak.
+#
+# Cara merilis (dari laptop, kapan pun):
+#   1. Naikkan APP_VERSION di core/config.py + catat di CHANGELOG.md
+#   2. git tag v<versi> && git push origin main v<versi>
+#   3. Workflow ini membangun + menerbitkan Release otomatis.
+name: Rilis
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  # -- Windows: EXE tanpa Python -------------------------------------------
+  windows:
+    name: EXE Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Siapkan Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Pasang PyInstaller
+        run: python -m pip install pyinstaller
+
+      - name: Build lifeos.exe
+        run: powershell -ExecutionPolicy Bypass -File install\build-exe.ps1
+
+      - name: Unggah artefak
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/lifeos.exe
+            dist/SHA256SUMS.txt
+
+  # -- macOS & Linux: tarball source ----------------------------------------
+  posix:
+    name: tarball (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            label: macos
+          - os: ubuntu-latest
+            label: linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Siapkan Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Validasi isi arsip
+        run: sh install/build-dist.sh --check
+
+      - name: Build tarball
+        run: sh install/build-dist.sh
+
+      - name: Unggah artefak
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.label }}
+          path: |
+            dist/*.tar.gz
+            dist/SHA256SUMS-*.txt
+
+  # -- Terbitkan halaman Release ---------------------------------------------
+  publish:
+    name: terbitkan Release
+    needs: [windows, posix]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Unduh semua artefak
+        uses: actions/download-artifact@v4
+        with:
+          path: rilis
+          merge-multiple: true
+
+      - name: Daftar isi
+        run: ls -la rilis && sha256sum rilis/* | tee rilis/SHA256SUMS-semua.txt
+
+      - name: Buat GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          append_body: true
+          body: |
+            ## Pasang
+
+            | Kamu pakai | Ambil | Lalu |
+            |---|---|---|
+            | Windows **tanpa** Python | `lifeos.exe` | `.\lifeos.exe doctor` |
+            | Windows (source) | `Source code (zip)` | `install\install.ps1 -Apply` |
+            | macOS | `lifeos-*-macos.tar.gz` | `sh install/install.sh --apply` |
+            | Linux | `lifeos-*-linux.tar.gz` | `sh install/install.sh --apply` |
+
+            Verifikasi checksum: `SHA256SUMS-semua.txt`.
+            Panduan lengkap ada di README tiap arsip.
+          files: |
+            rilis/lifeos.exe
+            rilis/*.tar.gz
+            rilis/SHA256SUMS*.txt

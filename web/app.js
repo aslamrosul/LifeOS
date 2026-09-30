@@ -536,17 +536,26 @@ function wire() {
 
   $('#btn-capture').addEventListener('click', async () => {
     const text = $('#cap-text').value.trim();
-    if (!text) { $('#cap-text').focus(); return; }
+    if (!text && !pendingFiles.length) { $('#cap-text').focus(); return; }
     const btn = $('#btn-capture');
     btn.disabled = true;
     try {
+      // Berkas (paste/drag) diunggah dulu, embed-nya digabung ke satu note.
+      const embeds = [];
+      for (const f of pendingFiles.splice(0)) {
+        const asset = await uploadFile(f, '');
+        embeds.push(`![[${asset}]]`);
+        renderChips();
+      }
+      const full = [text, ...embeds].filter(Boolean).join('\n\n');
       const r = await post('/api/insight', {
-        text,
+        text: full,
         title: $('#cap-title').value.trim(),
         tags: $('#cap-tags').value.split(',').map((t) => t.trim()).filter(Boolean),
         source: 'dashboard',
       });
       $('#cap-text').value = ''; $('#cap-title').value = ''; $('#cap-tags').value = '';
+      renderChips();
       toast(`Tersimpan: ${r.name}`, 'ok');
       panels.insights();
     } catch (e) { toast(e.message, 'error'); }
@@ -556,9 +565,80 @@ function wire() {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('#btn-capture').click();
   });
 
+  // -- Gambar: Ctrl+V / drag-drop ke panel Catat -> 90_Assets + embed --
+  const pendingFiles = [];
+  const MAX_FILE = 8 * 1024 * 1024;
+
+  function renderChips() {
+    const box = $('#cap-files');
+    if (!box) return;
+    box.innerHTML = '';
+    pendingFiles.forEach((f, i) => {
+      const chip = document.createElement('span');
+      chip.className = 'chip';
+      const label = document.createElement('span');
+      label.textContent = '📎 ' + f.name;
+      const x = document.createElement('button');
+      x.textContent = '✕';
+      x.title = 'hapus';
+      x.onclick = () => { pendingFiles.splice(i, 1); renderChips(); };
+      chip.appendChild(label);
+      if (f.type.startsWith('image/')) {
+        const img = document.createElement('img');
+        img.src = URL.createObjectURL(f);
+        chip.appendChild(img);
+      }
+      chip.appendChild(x);
+      box.appendChild(chip);
+    });
+  }
+
+  function addFiles(files) {
+    let added = 0;
+    for (const f of files) {
+      if (pendingFiles.length >= 5) { toast('Maks 5 berkas per catatan', 'error'); break; }
+      if (f.size > MAX_FILE) { toast(`${f.name}: melebihi 8 MB`, 'error'); continue; }
+      pendingFiles.push(f);
+      added++;
+    }
+    if (added) { renderChips(); toast(`${added} berkas siap dikirim`, 'ok'); }
+  }
+
+  function readAsBase64(file) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result).split(',', 2)[1] || '');
+      r.onerror = () => reject(new Error('gagal membaca ' + file.name));
+      r.readAsDataURL(file);
+    });
+  }
+
+  async function uploadFile(file, text) {
+    const data = await readAsBase64(file);
+    const r = await post('/api/upload', { filename: file.name, data, text });
+    return r.asset;
+  }
+
+  const capText = $('#cap-text');
+  if (capText) {
+    capText.addEventListener('paste', (e) => {
+      const files = e.clipboardData ? Array.from(e.clipboardData.files || []) : [];
+      if (files.length) { e.preventDefault(); addFiles(files); }
+    });
+  }
+  const drop = $('#cap-drop');
+  if (drop) {
+    drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+    drop.addEventListener('drop', (e) => {
+      e.preventDefault();
+      drop.classList.remove('over');
+      addFiles(e.dataTransfer ? Array.from(e.dataTransfer.files || []) : []);
+    });
+  }
+
   let searchTimer;
-  $('#search-box').addEventListener('input', (e) => {
-    clearTimeout(searchTimer);
+  $('#search-box').addEventListener('input', (e) => {    clearTimeout(searchTimer);
     const term = e.target.value.trim();
     if (term.length < 2) { $('#search-results').innerHTML = ''; return; }
     searchTimer = setTimeout(async () => {

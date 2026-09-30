@@ -37,8 +37,13 @@ ambil yang kamu butuhkan:
 | Berkas | Untuk siapa | Isi |
 |---|---|---|
 | `lifeos.exe` | Windows **tanpa** Python | CLI + daemon + dashboard dalam 1 berkas (~10 MB) |
-| `SHA256SUMS.txt` | semua | checksum untuk memastikan unduhan tidak rusak/berubah |
-| `Source code` (zip/tar.gz) | Linux, macOS, Windows | otomatis dibuat GitHub dari tag rilis |
+| `lifeos-*-macos.tar.gz` | macOS (Python 3.10+ sistem) | snapshot source + dashboard, via `install/install.sh` |
+| `lifeos-*-linux.tar.gz` | Linux (Python 3.10+ sistem) | snapshot source + dashboard, via `install/install.sh` |
+| `SHA256SUMS*.txt` | semua | checksum untuk memastikan unduhan tidak rusak/berubah |
+| `Source code` (zip/tar.gz) | semua | otomatis dibuat GitHub dari tag rilis |
+
+Halaman muka: [`landing/`](landing/) (tema pixel Asya) — deploy ke GitHub
+Pages sekali klik via Actions > "Landing Pages".
 
 Verifikasi sebelum dipakai:
 

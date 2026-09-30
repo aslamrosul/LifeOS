@@ -1,0 +1,230 @@
+<#
+.SYNOPSIS
+    jam.ps1 - program pengatur jam kerja Rodi.
+
+.DESCRIPTION
+    Satu pintu untuk semua soal jadwal: lihat status, tambah/hapus shift,
+    pasang/copot scheduler Windows, jeda/lanjut, dan jalan manual.
+    Konfigurasi tinggal di shifts.json (boleh disunting tangan).
+
+    Contoh:
+        powershell -ExecutionPolicy Bypass -File rodi\jam.ps1
+        powershell -ExecutionPolicy Bypass -File rodi\jam.ps1 -Aksi pasang
+        powershell -ExecutionPolicy Bypass -File rodi\jam.ps1 -Aksi pasang -Apply
+        powershell -ExecutionPolicy Bypass -File rodi\jam.ps1 -Aksi tambah -Nama Siang -Jam "12:00" -BatasJam 2 -BerhentiJam 14
+        powershell -ExecutionPolicy Bypass -File rodi\jam.ps1 -Aksi hapus -Nama Siang
+        powershell -ExecutionPolicy Bypass -File rodi\jam.ps1 -Aksi jalan
+        powershell -ExecutionPolicy Bypass -File rodi\jam.ps1 -Aksi jeda
+        powershell -ExecutionPolicy Bypass -File rodi\jam.ps1 -Aksi lanjut
+        powershell -ExecutionPolicy Bypass -File rodi\jam.ps1 -Aksi copot -Apply
+#>
+param(
+    [string]$Aksi = "status",   # status|pasang|copot|tambah|hapus|jalan|jeda|lanjut
+    [string]$Nama = "",
+    [string]$Jam = "",
+    [int]$BatasJam = 0,
+    [int]$BerhentiJam = -1,     # 0 = sampai tengah malam; >0 = jam berhenti (mis. 8)
+    [int]$MaxIter = 6,
+    [switch]$Paksa,             # jalan di luar jam kerja
+    [switch]$Apply              # pasang/copot scheduler betulan (tanpa ini = dry run)
+)
+
+$ErrorActionPreference = "Stop"
+$RodiDir = $PSScriptRoot
+$ShiftsFile = Join-Path $RodiDir "shifts.json"
+$QueueFile = Join-Path $RodiDir "queue.md"
+$RunsDir = Join-Path $RodiDir "runs"
+$StopFile = Join-Path $RodiDir "STOP"
+$RodiScript = Join-Path $RodiDir "rodi.ps1"
+
+function Say($m) { Write-Host "  $m" }
+
+function Get-Shifts() {
+    if (-not (Test-Path $ShiftsFile)) {
+        Write-Host "  shifts.json tidak ada."
+        exit 1
+    }
+    $cfg = Get-Content $ShiftsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    return @($cfg.shifts)
+}
+
+function Save-Shifts($shifts) {
+    # Tanpa BOM: dibaca Python (json) dan PowerShell tanpa masalah.
+    $json = @{ shifts = @($shifts) } | ConvertTo-Json -Depth 4
+    [System.IO.File]::WriteAllText($ShiftsFile, $json, (New-Object System.Text.UTF8Encoding $false))
+}
+
+function Parse-Jam($s) {
+    if ($s -notmatch '^([01]?\d|2[0-3]):([0-5]\d)$') { return -1 }
+    return [int]$Matches[1] * 60 + [int]$Matches[2]
+}
+
+function Window-Menit($sh) {
+    # Kembalikan @{ Mulai = menit; Akhir = menit } (Akhir 1440 bila berhentiJam 0).
+    $mulai = Parse-Jam $sh.jam
+    $akhir = if ([int]$sh.berhentiJam -eq 0) { 1440 } else { [int]$sh.berhentiJam * 60 }
+    return @{ Mulai = $mulai; Akhir = $akhir }
+}
+
+function In-Window($sh, $nowMin) {
+    $w = Window-Menit $sh
+    return ($nowMin -ge $w.Mulai -and $nowMin -lt $w.Akhir)
+}
+
+function Stop-Extra($sh) {
+    if ([int]$sh.berhentiJam -gt 0) { return " -StopHour $([int]$sh.berhentiJam)" }
+    return ""
+}
+
+function Task-State($taskName) {
+    try {
+        $out = schtasks /Query /TN $taskName 2>&1 | Out-String
+        $line = ($out -split "`r?`n" | Where-Object { $_ -match 'Ready|Running|Disabled' } | Select-Object -First 1)
+        if ($line) {
+            $parts = ($line -split '\s{2,}' | Where-Object { $_.Trim() })
+            return @{ Ada = $true; Next = $parts[1].Trim(); Status = $parts[2].Trim() }
+        }
+        return @{ Ada = $true; Next = "?"; Status = "?" }
+    } catch { return @{ Ada = $false; Next = "-"; Status = "-" } }
+}
+
+function Queue-Counts() {
+    $buka = 0; $selesai = 0; $gagal = 0
+    if (Test-Path $QueueFile) {
+        foreach ($ln in (Get-Content $QueueFile -Encoding UTF8)) {
+            if ($ln -match '^- \[ \] (?!manual:)') { $buka++ }
+            elseif ($ln -match '^- \[x\]') { $selesai++ }
+            elseif ($ln -match '^- \[(!|SKIP-BAHAYA)\]') { $gagal++ }
+        }
+    }
+    return @{ Buka = $buka; Selesai = $selesai; Gagal = $gagal }
+}
+
+function Show-Status() {
+    $shifts = Get-Shifts
+    $now = Get-Date
+    $nowMin = $now.Hour * 60 + $now.Minute
+    Say "JAM KERJA RODI - $($now.ToString('HH:mm'))"
+    Say ""
+    foreach ($sh in $shifts) {
+        $st = Task-State $sh.task
+        $diDalam = if (In-Window $sh $nowMin) { "YA" } else { "-" }
+        $stopTxt = if ([int]$sh.berhentiJam -eq 0) { "00:00" } else { "{0:D2}:00" -f [int]$sh.berhentiJam }
+        $sched = if ($st.Ada) { "$($st.Status), berikut $($st.Next)" } else { "BELUM TERPASANG" }
+        Say ("[{0}] {1} mulai {2} s/d {3} (maks {4} jam) aktif={5} diJam={6} sched={7}" -f `
+            $sh.nama, $sh.task, $sh.jam, $stopTxt, $sh.batasJam, $sh.aktif, $diDalam, $sched)
+    }
+    # Peringatan tumpang tindih (perkiraan, asumsi shift sehari).
+    for ($a = 0; $a -lt $shifts.Count; $a++) {
+        for ($b = $a + 1; $b -lt $shifts.Count; $b++) {
+            $wa = Window-Menit $shifts[$a]; $wb = Window-Menit $shifts[$b]
+            if ($shifts[$a].aktif -and $shifts[$b].aktif -and $wa.Mulai -lt $wb.Akhir -and $wb.Mulai -lt $wa.Akhir) {
+                Say ("! PERINGATAN: shift {0} dan {1} tumpang tindih." -f $shifts[$a].nama, $shifts[$b].nama)
+            }
+        }
+    }
+    # Shift berikut.
+    $best = $null; $bestIn = 99999
+    foreach ($sh in $shifts) {
+        if (-not $sh.aktif) { continue }
+        $mulai = Parse-Jam $sh.jam
+        $selisih = $mulai - $nowMin
+        if ($selisih -lt 0) { $selisih += 1440 }
+        if ($selisih -lt $bestIn) { $bestIn = $selisih; $best = $sh }
+    }
+    if ($best) {
+        $kapan = if ($bestIn -eq 0) { "sekarang" } else { "dlm {0} mnt" -f $bestIn }
+        Say ("Shift berikut: {0} ({1}) {2}" -f $best.nama, $best.jam, $kapan)
+    }
+    $q = Queue-Counts
+    Say ("Antrean: {0} buka, {1} selesai, {2} gagal/skip" -f $q.Buka, $q.Selesai, $q.Gagal)
+    if (Test-Path $StopFile) { Say "Status: JEDA (berkas STOP ada). Pakai -Aksi lanjut." }
+    if (Test-Path $RunsDir) {
+        $runs = Get-ChildItem $RunsDir -Filter "*.log" | Sort-Object LastWriteTime -Descending | Select-Object -First 3
+        foreach ($r in $runs) { Say ("Log: {0} ({1})" -f $r.Name, $r.LastWriteTime.ToString("dd/MM HH:mm")) }
+    }
+}
+
+function Sync-Tasks($copot) {
+    $shifts = Get-Shifts
+    if ($copot) {
+        $names = @($shifts | ForEach-Object { $_.task }) + @("LifeOS-Rodi", "LifeOS-Rodi-Pagi")
+        $names = $names | Sort-Object -Unique
+        foreach ($n in $names) {
+            if (-not $Apply) { Say "- akan mencopot task '$n' (tambah -Apply)" }
+            else {
+                Unregister-ScheduledTask -TaskName $n -Confirm:$false -ErrorAction SilentlyContinue
+                Say "+ task '$n' dicopot."
+            }
+        }
+        return
+    }
+    foreach ($sh in $shifts) {
+        if (-not $sh.aktif) { Say "- lewati $($sh.nama) (nonaktif)"; continue }
+        if (-not $Apply) {
+            Say ("- akan pasang {0} harian {1} maks {2} jam{3} (tambah -Apply)" -f $sh.task, $sh.jam, $sh.batasJam, (Stop-Extra $sh))
+            continue
+        }
+        $arg = "-WindowStyle Hidden -ExecutionPolicy Bypass -File `"$RodiScript`"$(Stop-Extra $sh)"
+        $act = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $arg
+        $trg = New-ScheduledTaskTrigger -Daily -At $sh.jam
+        $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries `
+            -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours ([int]$sh.batasJam)) `
+            -StartWhenAvailable
+        Register-ScheduledTask -TaskName $sh.task -Action $act -Trigger $trg `
+            -Settings $set -Description "LifeOS Rodi: antrean opencode headless" -Force | Out-Null
+        Say ("+ task '{0}' terpasang (harian {1})." -f $sh.task, $sh.jam)
+    }
+}
+
+function Add-Shift() {
+    if (-not $Nama) { Say "Isi -Nama."; exit 2 }
+    if ((Parse-Jam $Jam) -lt 0) { Say "Jam '$Jam' salah. Format HH:mm (mis. 03:00)."; exit 2 }
+    if ($BatasJam -lt 1 -or $BatasJam -gt 12) { Say "BatasJam 1-12."; exit 2 }
+    if ($BerhentiJam -lt 0 -or $BerhentiJam -gt 23) { Say "BerhentiJam 0-23 (0 = sampai tengah malam)."; exit 2 }
+    $shifts = Get-Shifts
+    if ($shifts | Where-Object { $_.nama -eq $Nama }) { Say "Shift '$Nama' sudah ada."; exit 2 }
+    $task = "LifeOS-Rodi-$Nama"
+    $shifts += [pscustomobject]@{ nama = $Nama; task = $task; jam = $Jam; batasJam = $BatasJam; berhentiJam = $BerhentiJam; aktif = $true }
+    Save-Shifts $shifts
+    Say "+ shift '$Nama' tersimpan (task $task). Jalankan '-Aksi pasang -Apply' untuk pasang scheduler."
+}
+
+function Remove-Shift() {
+    if (-not $Nama) { Say "Isi -Nama."; exit 2 }
+    $shifts = Get-Shifts
+    $sisa = @($shifts | Where-Object { $_.nama -ne $Nama })
+    if ($sisa.Count -eq $shifts.Count) { Say "Shift '$Nama' tidak ada."; exit 2 }
+    Save-Shifts $sisa
+    Say "- shift '$Nama' dihapus dari config. Task scheduler-nya copot via '-Aksi copot -Apply' bila perlu."
+}
+
+function Run-Now() {
+    $shifts = Get-Shifts
+    $now = Get-Date
+    $nowMin = $now.Hour * 60 + $now.Minute
+    $sh = $null
+    if ($Nama) { $sh = $shifts | Where-Object { $_.nama -eq $Nama } | Select-Object -First 1 }
+    else { $sh = $shifts | Where-Object { $_.aktif -and (In-Window $_ $nowMin) } | Select-Object -First 1 }
+    if (-not $sh) {
+        if (-not $Paksa) { Say "Di luar jam kerja. Pakai -Nama, atau -Paksa untuk tetap jalan."; exit 1 }
+        $sh = $shifts | Where-Object { $_.aktif } | Select-Object -First 1
+        Say "! -Paksa: pakai shift $($sh.nama)."
+    }
+    Say ("Jalan shift {0} (StopHour {1})..." -f $sh.nama, $sh.berhentiJam)
+    $args = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $RodiScript, "-MaxIter", "$MaxIter")
+    if ([int]$sh.berhentiJam -gt 0) { $args += @("-StopHour", "$([int]$sh.berhentiJam)") }
+    & powershell @args
+}
+
+switch ($Aksi.ToLower()) {
+    "status" { Show-Status }
+    "pasang" { Sync-Tasks $false }
+    "copot"  { Sync-Tasks $true }
+    "tambah" { Add-Shift }
+    "hapus"  { Remove-Shift }
+    "jalan"  { Run-Now }
+    "jeda"   { New-Item -ItemType File -Force $StopFile | Out-Null; Say "+ jeda: berkas STOP dibuat." }
+    "lanjut" { Remove-Item $StopFile -Force -ErrorAction SilentlyContinue; Say "+ lanjut: berkas STOP dihapus." }
+    default  { Say "Aksi '$Aksi' tidak dikenal: status|pasang|copot|tambah|hapus|jalan|jeda|lanjut."; exit 2 }
+}

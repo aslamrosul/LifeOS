@@ -401,3 +401,38 @@ textarea.input { resize: vertical; min-height: 74px; font-family: inherit; }
   .nav .count { display: none; }
   .brand { border-right: 0; }
 }
+
+/* Zona tempel/seret gambar (panel Catat) */
+.drop {
+  margin-top: 10px;
+  padding: 14px 12px;
+  border: 1.5px dashed var(--line);
+  border-radius: 10px;
+  color: var(--muted, #8a93a6);
+  font-size: 13px;
+  text-align: center;
+}
+.drop.over {
+  border-color: var(--accent, #5b8cff);
+  background: rgba(91, 140, 255, 0.08);
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 12px;
+}
+.chip button {
+  border: 0;
+  background: none;
+  cursor: pointer;
+  color: inherit;
+  font-size: 13px;
+}
+.chip img {
+  max-height: 28px;
+  border-radius: 6px;
+}

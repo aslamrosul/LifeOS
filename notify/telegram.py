@@ -185,6 +185,21 @@ class TelegramBot:
             raise TelegramError(str(out.get("description")))
         return out.get("result") or {}
 
+    def download_file(self, file_id: str, timeout: int = 120) -> tuple[str, bytes]:
+        """Unduh foto/dokumen dari server Telegram. Kembalikan (nama, biner)."""
+        info = self._call("getFile", {"file_id": file_id}, timeout=30)
+        remote = str(info.get("file_path") or "")
+        if not remote:
+            raise TelegramError("getFile tanpa file_path")
+        url = f"{API}/file/bot{self.token}/{remote}"
+        try:
+            with urllib.request.urlopen(url, timeout=timeout) as resp:
+                data = resp.read()
+        except (urllib.error.URLError, urllib.error.HTTPError, OSError) as exc:
+            raise TelegramError(f"unduh berkas gagal: {exc}") from exc
+        name = remote.rsplit("/", 1)[-1] or "telegram.bin"
+        return name, data
+
     def get_updates(self, timeout: int = 25) -> list[dict]:
         params = {"timeout": timeout, "offset": self._offset or 0}
         if not self._offset:
@@ -297,12 +312,28 @@ class TelegramBot:
             return
         text = (message.get("text") or "").strip()
         chat_id = str((message.get("chat") or {}).get("id", ""))
-        if not text or not chat_id:
+        if not chat_id:
             return
 
         # Only answer the configured chat, otherwise anyone could drive the box.
         if self.chat_id and chat_id != self.chat_id:
             log.warn("chat %s diabaikan (bukan chat terdaftar)", chat_id)
+            return
+
+        # Foto / dokumen gambar -> simpan ke 90_Assets + catat insight.
+        if not text and (message.get("photo") or message.get("document")):
+            try:
+                reply = self._handle_photo(message)
+            except Exception as exc:
+                log.exception("foto gagal")
+                reply = f"Gagal menyimpan gambar: {exc}"
+            if reply:
+                try:
+                    self.send(reply, chat_id=chat_id)
+                except Exception as exc:
+                    log.warn("kirim balasan foto gagal: %s", exc)
+            return
+        if not text:
             return
 
         command, _, argument = text.partition(" ")
@@ -323,6 +354,20 @@ class TelegramBot:
             except Exception as exc:
                 log.exception("handler %s gagal", command)
                 reply = f"Terjadi kesalahan: {exc}"
+        # /perintah tidak lewat brain.chat, jadi catat di sini supaya
+        # riwayat Telegram utuh di activity (kind='chat') dan bisa ditarik
+        # dashboard/APK via /api/activity. Chat biasa sudah dicatat di
+        # brain.chat — jangan dobel.
+        if reply and (handler is not None or text.startswith("/")):
+            try:
+                get_db().add_activity(
+                    "chat", text[:120],
+                    source="telegram",
+                    detail=f"Q: {text}\nA: {reply}",
+                    project="umum",
+                )
+            except Exception:
+                pass
         if reply:
             for attempt in range(3):
                 try:
@@ -377,6 +422,48 @@ class TelegramBot:
             self._call("answerCallbackQuery", {"callback_query_id": callback_id, "text": text})
         except TelegramError:
             pass
+
+    def _handle_photo(self, message: dict) -> str:
+        """Simpan foto/dokumen gambar ke 90_Assets + catat sebagai insight."""
+        from core.vault import get_vault
+        from modules import insights
+
+        photos = message.get("photo") or []
+        doc = message.get("document") or {}
+        if photos:
+            biggest = max(photos, key=lambda p: int(p.get("file_size", 0) or 0))
+            file_id = str(biggest.get("file_id", ""))
+            hint = "foto.jpg"
+        elif doc and str(doc.get("mime_type", "")).startswith("image/"):
+            file_id = str(doc.get("file_id", ""))
+            hint = str(doc.get("file_name", "")) or "dokumen.jpg"
+        else:
+            return "Hanya gambar yang bisa disimpan (PDF/teks lewat /note)."
+        if not file_id:
+            return "Berkas tanpa file_id — coba kirim ulang."
+        name, data = self.download_file(file_id)
+        if "." not in name:
+            name = f"{name}-{hint}"
+        caption = (message.get("caption") or "").strip()
+        try:
+            saved = get_vault().save_asset(data, name)
+        except ValueError as exc:
+            return f"Gagal menyimpan gambar: {exc}"
+        body = f"{caption}\n\n![[{saved.name}]]".strip()
+        result = insights.capture(body, title=caption[:60] or saved.stem,
+                                  source="telegram", project="umum")
+        try:
+            get_db().add_activity(
+                "chat", f"📷 {saved.name}",
+                source="telegram",
+                detail=f"Q: [gambar] {caption}\nA: tersimpan {result['name']}",
+                project="umum",
+            )
+        except Exception:
+            pass
+        kb = len(data) / 1024
+        return (f"📷 Gambar tersimpan ke Obsidian\n\n`{saved.name}` "
+                f"({kb:.0f} KB)\n`{result['name']}`")
 
     def _send_logbook_pdf(self) -> None:
         from modules import logbook as logbook_mod

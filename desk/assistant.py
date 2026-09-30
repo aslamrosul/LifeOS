@@ -469,6 +469,7 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
                               insertbackground="white")
         self.entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=5)
         self.entry.bind("<Return>", lambda _e: self.ask())
+        self.entry.bind("<Control-v>", self._ap_on_paste)  # gambar clipboard
         tk.Button(bar, text="➤", command=self.ask, bg="#7c3aed", fg="white",
                   relief=tk.FLAT, font=("Segoe UI", 9, "bold"), bd=0,
                   padx=7, cursor="hand2").pack(side=tk.RIGHT, padx=(5, 0))
@@ -605,6 +606,7 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
         # saat diklik -> ketikan menempel di placeholder. Klik selalu berapi.
         self.entry.bind("<Button-1>", self._ph_in)
         self.entry.bind("<Return>", lambda _e: self.ask())
+        self.entry.bind("<Control-v>", self._ap_on_paste)  # gambar clipboard
 
         # tombol kirim bulat
         s = int(34 * S)
@@ -1224,6 +1226,7 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
             # klik = mulai nulis baru walau entry sudah fokus (lihat _kucing)
             entry.bind("<Button-1>", self._ph_in)
             entry.bind("<Return>", lambda _e: self.ask())
+            entry.bind("<Control-v>", self._ap_on_paste)  # gambar clipboard
             self.entry = entry
         entry.place(x=ex, y=int(7 * S), width=max(60, ewidth),
                     height=h - int(14 * S))
@@ -1864,6 +1867,34 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
                 pass
             self._ap_att_lbl = None
 
+    def _ap_on_paste(self, _event=None):
+        """Ctrl+V: gambar di clipboard (screenshot) -> lampirkan ke chat.
+
+        Mengembalikan "break" supaya Tk tidak paste teks kosong; kalau
+        clipboard berisi teks biasa, kembalikan None agar paste normal jalan.
+        """
+        try:
+            from PIL import ImageGrab
+
+            im = ImageGrab.grabclipboard()
+        except Exception:
+            return None
+        if im is None or not hasattr(im, "save"):
+            return None  # teks / daftar file -> perilaku Tk normal
+        try:
+            from core.config import config
+            from core.vault import wib_compact
+
+            clip = config.home / "clipboard"
+            clip.mkdir(parents=True, exist_ok=True)
+            dest = clip / ("paste-" + wib_compact() + ".png")
+            im.save(dest)
+        except Exception:
+            return None
+        self._ap_attach = str(dest)
+        self._ap_show_attach()
+        return "break"
+
     # -- scrollbar custom (skin aplikasi) ------------------------------ #
     def _ap_onscroll(self, first: str, last: str) -> None:
         self._ap_sb_frac = (float(first), float(last))
@@ -2307,7 +2338,20 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
         if attach:
             # isi file teks ikut dikirim ke brain; bubble tetap ringkas
             name = Path(attach).name
-            snip = _file_snippet(Path(attach))
+            saved_asset = None
+            if Path(attach).suffix.lower() in {
+                    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}:
+                try:
+                    from core.vault import get_vault
+
+                    saved_asset = get_vault().save_asset(
+                        Path(attach).read_bytes(), name).name
+                except Exception:
+                    saved_asset = None
+            if saved_asset:
+                payload = text + "\n\n![[" + saved_asset + "]]"
+            else:
+                snip = _file_snippet(Path(attach))
             payload = (f"{text}\n\n[LAMPIRAN: {name}]\n"
                        f"{snip or ('(file tidak terbaca sebagai teks: '
                                   f'{attach})')}")

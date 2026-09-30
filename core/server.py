@@ -296,6 +296,42 @@ def _create_insight(req: ApiRequest) -> dict:
     )
 
 
+@route("POST", "/api/upload")
+def _upload(req: ApiRequest) -> dict:
+    """Terima file (paste Ctrl+V / drag-drop dashboard, asisten desktop).
+
+    Body JSON: ``{filename, data (base64), text?, title?, tags?, project?}``.
+    Biner masuk ``90_Assets`` via ``vault.save_asset``; teks menyertainya
+    dicatat sebagai insight dengan embed ``![[nama-berkas]]`` supaya langsung
+    tampil di Obsidian. Batas body 2 MB sudah dijaga dispatcher.
+    """
+    import base64
+
+    from modules import insights
+
+    filename = str(req.b("filename", "")).strip()
+    encoded = str(req.b("data", "")).strip()
+    if not filename or not encoded:
+        return {"error": "butuh filename + data base64", "_http": 400}
+    try:
+        raw = base64.b64decode(encoded, validate=True)
+    except (ValueError, base64.binascii.Error):
+        return {"error": "data bukan base64 valid", "_http": 400}
+    try:
+        saved = req.vault.save_asset(raw, filename)
+    except ValueError as exc:
+        return {"error": str(exc), "_http": 400}
+    text = str(req.b("text", "")).strip()
+    record = insights.capture(
+        f"{text}\n\n![[{saved.name}]]".strip() or f"![[{saved.name}]]",
+        title=str(req.b("title", "")) or saved.stem,
+        source="dashboard",
+        tags=req.b("tags", []) or [],
+        project=str(req.b("project", "umum")),
+    )
+    return {"asset": saved.name, "size": len(raw), **record}
+
+
 # ---------------------------------- tasks ----------------------------------- #
 @route("GET", "/api/tasks")
 def _tasks(req: ApiRequest) -> dict:
@@ -495,6 +531,30 @@ def _set_config(req: ApiRequest) -> dict:
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1"}
 
 
+class LifeOSServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer tanpa reverse-DNS yang bisa menggantung startup.
+
+    ``HTTPServer.server_bind`` memanggil ``socket.getfqdn(host)`` *setelah*
+    ``bind()`` tetapi *sebelum* ``listen()`` (listen ada di
+    ``server_activate`` yang dipanggil sesudah ``server_bind`` kembali —
+    lihat ``socketserver.TCPServer.__init__``). Di macOS dengan resolver
+    rusak, ``gethostbyaddr`` di dalam ``getfqdn`` bisa stall puluhan detik:
+    port sudah ter-bind tapi belum listen sehingga terlihat mati.
+
+    LifeOS hanya loopback-only, jadi nama server untuk log tidak butuh FQDN.
+    Override ini mengikat socket seperti biasa lalu mengisi ``server_name``
+    tanpa DNS.
+    """
+
+    def server_bind(self) -> None:
+        import socketserver
+
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = host
+        self.server_port = port
+
+
 class LifeOSHandler(BaseHTTPRequestHandler):
     server_version = "LifeOS"
     protocol_version = "HTTP/1.1"
@@ -619,12 +679,12 @@ class LifeOSHandler(BaseHTTPRequestHandler):
         self._send(204, b"", "text/plain")
 
 
-def serve(host: str = "", port: int = 0, open_browser: bool = False) -> ThreadingHTTPServer:
+def serve(host: str = "", port: int = 0, open_browser: bool = False) -> LifeOSServer:
     """Start the dashboard. Returns the running server object."""
     host = host or str(config.get("server.host", "127.0.0.1"))
     port = port or int(config.get("server.port", 8130))
 
-    httpd = ThreadingHTTPServer((host, port), LifeOSHandler)
+    httpd = LifeOSServer((host, port), LifeOSHandler)
     httpd.daemon_threads = True
     thread = threading.Thread(target=httpd.serve_forever, name="lifeos-http", daemon=True)
     thread.start()
