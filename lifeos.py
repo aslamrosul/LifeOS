@@ -28,7 +28,7 @@ from pathlib import Path
 # Allow running as `python lifeos.py` from anywhere.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from core.config import config  # noqa: E402
+from core.config import APP_VERSION, config  # noqa: E402
 from core.log import get_logger, make_console_utf8, setup_logging  # noqa: E402
 
 log = get_logger("lifeos.cli")
@@ -247,6 +247,88 @@ def cmd_status(args) -> int:
     return 0
 
 
+def _daemon_status() -> tuple[bool, str]:
+    """Dashboard hidup di port? (GET / — daemon idempoten, boleh dobel.)"""
+    import urllib.error
+    import urllib.request
+
+    port = int(config.get("server.port") or 8130)
+    url = f"http://127.0.0.1:{port}/"
+    try:
+        with urllib.request.urlopen(url, timeout=1.5) as resp:
+            return True, f"{url} -> HTTP {resp.status}"
+    except urllib.error.HTTPError as exc:
+        return True, f"{url} -> HTTP {exc.code}"     # ada yang jawab = hidup
+    except Exception as exc:
+        return False, f"{url} ({exc.__class__.__name__})"
+
+
+def _assistant_status() -> tuple[bool, str]:
+    """Proses desk/assistant.py — pemilik tray + thread hotkey."""
+    import subprocess
+
+    ps = (
+        "(Get-CimInstance Win32_Process "
+        "-Filter \"Name like 'python%'\" | Where-Object { "
+        "$_.CommandLine -like '*assistant.py*' } | "
+        "ForEach-Object { $_.ProcessId }) -join ','"
+    )
+    try:
+        out = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", ps],
+            capture_output=True, text=True, timeout=25,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        pids = [p.strip() for p in out.stdout.split(",") if p.strip().isdigit()]
+    except Exception as exc:
+        return False, f"gagal cek: {exc.__class__.__name__}"
+    if pids:
+        return True, "PID " + ", ".join(pids)
+    return False, "tak berjalan (desk/start-assistant.vbs)"
+
+
+def _hotkey_status() -> tuple[bool, str]:
+    """Jendela tak terlihat 'LifeOS Hotkey' tempat RegisterHotKey bersemayam."""
+    import ctypes
+    from ctypes import wintypes
+
+    try:
+        u32 = ctypes.windll.user32
+        u32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+        u32.FindWindowW.restype = wintypes.HWND
+        hwnd = u32.FindWindowW(None, "LifeOS Hotkey")
+    except Exception as exc:
+        return False, f"gagal cek: {exc.__class__.__name__}"
+    if hwnd:
+        return True, "jendela hotkey aktif (Ctrl+Alt+K)"
+    return False, "tak ada — mode polling atau asisten belum jalan"
+
+
+def _vbs_status() -> tuple[bool, str]:
+    """BOM di depan .vbs bikin WSH error 800A0408 tiap login (pernah kejadian)."""
+    import os
+
+    repo = Path(__file__).resolve().parent / "lifeos-daemon.vbs"
+    startup = Path(os.environ.get("APPDATA", "")) / (
+        r"Microsoft\Windows\Start Menu\Programs\Startup\LifeOS.vbs")
+    masalah: list[str] = []
+    for path in (repo, startup):
+        if not path.is_file():
+            continue                          # memang belum terpasang
+        try:
+            head = path.read_bytes()[:3]
+        except OSError as exc:
+            masalah.append(f"{path.name}: {exc}")
+            continue
+        if head == b"\xef\xbb\xbf":
+            masalah.append(f"{path.name}: ada BOM")
+    if masalah:
+        return False, "; ".join(masalah)
+    checked = "lifeos-daemon.vbs" + (
+        " + LifeOS.vbs startup" if startup.is_file() else "")
+    return True, f"tanpa BOM ({checked})"
+
+
 def cmd_doctor(args) -> int:
     """Environment health check. Never mutates anything."""
     import shutil
@@ -300,6 +382,11 @@ def cmd_doctor(args) -> int:
     bot = get_bot()
     results.append(("Telegram", bot.configured, "aktif" if bot.configured else "belum diset"))
 
+    results.append(("Daemon (dashboard)", *_daemon_status()))
+    results.append(("Asisten desktop", *_assistant_status()))
+    results.append(("Hotkey Ctrl+Alt+K", *_hotkey_status()))
+    results.append(("Launcher VBS", *_vbs_status()))
+
     for tool in ("git", "opencode", "claude", "node"):
         found = shutil.which(tool)
         results.append((f"CLI {tool}", bool(found), found or "tidak ada di PATH"))
@@ -316,6 +403,70 @@ def cmd_doctor(args) -> int:
         print(f"  {YELLOW}{len(failed)} item perlu perhatian.{RESET}")
     else:
         print(f"  {GREEN}Semua siap.{RESET}")
+    return 0
+
+
+def cmd_backup(args) -> int:
+    """Cadangkan ~/.lifeos ke zip (tanpa rahasia, kecuali --with-secrets)."""
+    from core.backup import backup
+
+    try:
+        zip_path = backup(out_dir=args.out, with_secrets=args.with_secrets)
+    except (OSError, ValueError) as exc:
+        print(f"  {YELLOW}Gagal:{RESET} {exc}")
+        return 1
+    size_kb = zip_path.stat().st_size / 1024
+    print()
+    print(f"  {GREEN}Cadangan tersimpan{RESET}")
+    print(f"  {DIM}{zip_path}{RESET}")
+    print(f"  {DIM}{size_kb:,.0f} KB | "
+          f"{'SERTA secrets.json' if args.with_secrets else 'rahasia TIDAK ikut'}"
+          f"{RESET}")
+    print()
+    print(f"  Pulihkan dengan: {BOLD}lifeos restore \"{zip_path}\"{RESET}")
+    print()
+    return 0
+
+
+def cmd_restore(args) -> int:
+    """Pulihkan ~/.lifeos dari zip hasil lifeos backup."""
+    from core.backup import restore
+
+    try:
+        written, safety, skipped = restore(args.zip, yes=args.yes,
+                                           force=args.force)
+    except FileNotFoundError as exc:
+        print(f"  {YELLOW}Tidak ada:{RESET} {exc}")
+        return 1
+    except ValueError as exc:
+        print(f"  {YELLOW}Zip ditolak:{RESET} {exc}")
+        return 1
+    except RuntimeError as exc:
+        if str(exc) == "dibatalkan":
+            print(f"  {DIM}Dibatalkan. Tidak ada yang diubah.{RESET}")
+        else:
+            print(f"  {YELLOW}Ditolak:{RESET} {exc}")
+        return 1
+    except OSError as exc:
+        print(f"  {YELLOW}Gagal memulihkan:{RESET} {exc}")
+        return 1
+
+    print()
+    print(f"  {GREEN}Pemulihan selesai:{RESET} {len(written)} berkas ditulis")
+    print(f"  {DIM}Cadangan kondisi sebelum restore:{RESET} {safety}")
+    if skipped:
+        print(f"  {DIM}{len(skipped)} berkas log tidak disentuh "
+              f"(berkas sedang berjalan).{RESET}")
+    if any(n == "secrets.json" for n in written):
+        print(f"  {YELLOW}Isi zip memuat secrets.json — rahasia ikut "
+              f"ditimpa.{RESET}")
+    else:
+        print(f"  {DIM}secrets.json tidak ada di zip: rahasia lama "
+              f"dipertahankan.{RESET}")
+    print()
+    print(f"  {DIM}Bila asisten sudah berjalan, mulai ulang: "
+          f"desk/start-assistant.vbs{RESET}")
+    print()
     return 0
 
 
@@ -785,6 +936,10 @@ def build_parser() -> argparse.ArgumentParser:
 """,
     )
     parser.add_argument("--json", action="store_true", help="keluaran JSON")
+    parser.add_argument(
+        "--version", action="version",
+        version=f"{config.get('app.name') or 'LifeOS'} {APP_VERSION}",
+    )
     sub = parser.add_subparsers(dest="command")
 
     p = sub.add_parser(
@@ -814,6 +969,27 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("status", help="ringkasan hari ini").set_defaults(func=cmd_status)
     sub.add_parser("doctor", help="cek kesehatan sistem").set_defaults(func=cmd_doctor)
+
+    p = sub.add_parser("backup", help="cadangkan ~/.lifeos ke zip",
+                       epilog="""contoh:
+  lifeos backup
+  lifeos backup --out D:\\cadangan --with-secrets
+""")
+    p.add_argument("--out", help="folder tujuan (default: ~/.lifeos-backups)")
+    p.add_argument("--with-secrets", action="store_true",
+                   help="ikut sertakan secrets.json (rahasia — hati-hati)")
+    p.set_defaults(func=cmd_backup)
+
+    p = sub.add_parser("restore", help="pulihkan data dari zip cadangan",
+                       epilog="""contoh:
+  lifeos restore "C:\\Users\\x\\.lifeos-backups\\lifeos-backup-20260930-031000.zip" --yes
+""")
+    p.add_argument("zip", help="berkas .zip hasil lifeos backup")
+    p.add_argument("--yes", action="store_true",
+                   help="tanpa konfirmasi (wajib bila bukan TTY)")
+    p.add_argument("--force", action="store_true",
+                   help="lanjut walau daemon masih jalan (berisiko!)")
+    p.set_defaults(func=cmd_restore)
 
     p = sub.add_parser("scan", help="pindai agent, repo, vault")
     p.add_argument("--deep", action="store_true", help="status git + ahead/behind (lebih lambat)")

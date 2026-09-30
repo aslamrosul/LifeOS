@@ -129,7 +129,11 @@ shell.Run cmd, 0, False
     if ($DryRun) {
         Skip "akan menulis $Vbs"
     } else {
-        [System.IO.File]::WriteAllText($Vbs, $vbsBody, (New-Object System.Text.UTF8Encoding $true))
+        # WAJIB tanpa BOM: wscript/cscript meng-compile VBS sebagai ANSI, dan
+        # BOM (EF BB BF) terbaca sebagai "Invalid character" 800A0408 di
+        # Line 1 Char 1 — dialog Windows Script Host muncul tiap login.
+        [System.IO.File]::WriteAllText($Vbs, $vbsBody,
+            (New-Object System.Text.UTF8Encoding $false))
         Ok "daemon launcher ditulis: $Vbs"
     }
 

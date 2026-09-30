@@ -55,7 +55,29 @@ GIF_PATH = ASSETS / "iron_cat_idle.gif"
 CAT_PATH = ASSETS / "cat.png"
 SKIN_FILE = Path.home() / ".lifeos" / "skin.txt"
 KSCALE_FILE = Path.home() / ".lifeos" / "kscale.txt"
+CRASH_LOG = Path.home() / ".lifeos" / "logs" / "assistant.log"
 SKINS = ("kucing", "komik", "aplikasi")
+
+
+def log_crash(text: str = "") -> None:
+    """Tulis traceback ke ~/.lifeos/logs/assistant.log (rotasi 512 KB).
+
+    Asisten hampir selalu dibuka tanpa console (start-assistant.vbs), jadi
+    traceback yang cuma dicetak ke stderr lenyap tak terlihat — berkas ini
+    satu-satunya jejak kalau jendela mendadak hilang.
+    """
+    if not text:
+        import traceback as _tb
+        text = _tb.format_exc()
+    try:
+        CRASH_LOG.parent.mkdir(parents=True, exist_ok=True)
+        if CRASH_LOG.exists() and CRASH_LOG.stat().st_size > 512 * 1024:
+            CRASH_LOG.replace(CRASH_LOG.with_suffix(".log.old"))
+        with open(CRASH_LOG, "a", encoding="utf-8") as fh:
+            fh.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} =====\n"
+                     f"{text.rstrip()}\n")
+    except OSError:
+        pass                                # log gagal tak boleh bikin crash
 
 
 def _scale() -> float:
@@ -318,6 +340,17 @@ class Assistant(tk.Tk):
         ("#7C3AED", "🟪 Ungu"), ("#2F80ED", "🔵 Biru"),
         ("#16A34A", "🟢 Hijau"), ("#F5C542", "🟡 Emas"),
     )
+
+    def report_callback_exception(self, exc_type, exc, tb) -> None:
+        """Error di dalam callback Tk (gambar, klik, timer) ikut tercatat.
+
+        Tanpa override ini, jendela bisa tiba-tiba mati tanpa jejak sama
+        sekali ketika asisten jalan tersembunyi di belakang layar.
+        """
+        import traceback as _tb
+
+        log_crash("".join(_tb.format_exception(exc_type, exc, tb)))
+        super().report_callback_exception(exc_type, exc, tb)
 
     def __init__(self) -> None:
         super().__init__()
@@ -3259,10 +3292,20 @@ class Assistant(tk.Tk):
 
 
 if __name__ == "__main__":
-    _app = Assistant()
-    # ikon tray + hotkey global: jalan setelah jendela siap, dan TIDAK di
-    # __init__ supaya suite verifikasi (yang membangun Assistant) tak
-    # menyalakan thread/pystray tiap kali.
-    _app._tray_start()
-    threading.Thread(target=_app._hk_run, daemon=True).start()
-    _app.mainloop()
+    import traceback
+
+    try:
+        _app = Assistant()
+        # ikon tray + hotkey global: jalan setelah jendela siap, dan TIDAK di
+        # __init__ supaya suite verifikasi (yang membangun Assistant) tak
+        # menyalakan thread/pystray tiap kali.
+        _app._tray_start()
+        threading.Thread(target=_app._hk_run, daemon=True).start()
+        _app.mainloop()
+    except SystemExit:
+        raise
+    except BaseException:
+        _err = traceback.format_exc()
+        log_crash(_err)                    # jejak permanen
+        sys.stderr.write(_err)             # tetap terlihat bila ada console
+        raise

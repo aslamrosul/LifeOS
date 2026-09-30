@@ -48,6 +48,7 @@ SUITES = [
     ("verify_round3.py", False),
     ("verify_brain_ph.py", False),
     ("verify_win.py", False),
+    ("verify_backup.py", False),
     ("verify_hotkey.py", True),
 ]
 
