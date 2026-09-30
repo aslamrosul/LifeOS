@@ -2265,6 +2265,23 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
         self._stop_tray()
         self.destroy()
 
+    def _toggle_hotkey(self) -> None:
+        """Ctrl+Alt+K: tekan 1 = tampil, tekan lagi = sembunyi (toggle).
+
+        Ikon tray sengaja TIDAK ikut toggle: menunya "Buka LifeOS" jadi
+        harus selalu memanggil, bukan malah menyembunyikan.
+        """
+        if self._dead:
+            return
+        try:
+            st = self.state()
+        except Exception:
+            return
+        if st in ("withdrawn", "iconic"):
+            self.show_lifeos()
+        else:
+            self.withdraw_btn()
+
     # -- chat ---------------------------------------------------------- #
     def ask(self) -> None:
         text = self.entry.get().strip()
@@ -2325,6 +2342,8 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
                 act = self._act_q.get_nowait()
                 if act == "show":
                     self.show_lifeos()
+                elif act == "toggle":
+                    self._toggle_hotkey()
                 elif act == "kucing":
                     if self.skin != "kucing":
                         self.set_skin("kucing")

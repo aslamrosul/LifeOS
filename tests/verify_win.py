@@ -24,6 +24,8 @@ import sys
 import time
 
 sys.path.insert(0, str(ROOT / "desk"))
+import _state                 # jaring pengaman state ~/.lifeos
+_state.guard()                # snapshot kini, pulih saat keluar
 import assistant as A  # noqa: E402
 
 FAILS = []
@@ -107,6 +109,16 @@ try:
     app._act_q.put("show")
     pump(app, 20, 0.05)
     ck("aksi 'show' dari antrean -> jendela tampil lagi",
+       app.winfo_ismapped(), app.winfo_ismapped())
+
+    # ---------- (4b) aksi 'toggle' dari hotkey Ctrl+Alt+K ----------
+    app._act_q.put("toggle")
+    pump(app, 20, 0.05)
+    ck("toggle saat jendela tampil -> disembunyikan",
+       not app.winfo_ismapped(), app.winfo_ismapped())
+    app._act_q.put("toggle")
+    pump(app, 20, 0.05)
+    ck("toggle saat jendela sembunyi -> tampil lagi",
        app.winfo_ismapped(), app.winfo_ismapped())
 
     # ---------- (5) ikon tray (pystray) ----------

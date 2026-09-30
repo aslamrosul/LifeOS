@@ -165,7 +165,8 @@ tiap minggu Senin         → FREQ=WEEKLY;BYDAY=MO
 
 Overlay kucing transparan di atas semua jendela (skin `kucing` / `komik` /
 `aplikasi`), ukuran mengikuti satu faktor `kscale` — preset **100% / 66% / 33%**
-lewat tombol 📐, seret grip untuk bebas. Ada tray, hotkey global `Ctrl+Alt+K`,
+lewat tombol 📐, seret grip untuk bebas. Ada tray, hotkey global `Ctrl+Alt+K` (toggle:
+tampil ↔ sembunyi),
 dan layar pilih karakter (Iron Cat / Bunny) yang digambar penuh oleh kode.
 Panduan lengkap: [`docs/asisten-desktop.md`](docs/asisten-desktop.md).
 
@@ -266,7 +267,7 @@ python -m agents.bridge     # preview jembatan
 
 ## Pengujian
 
-Sepuluh suite verifikasi (**315 pemeriksaan** lokal, **318 di CI**) menutup
+Sepuluh suite verifikasi (**317 pemeriksaan** lokal, **320 di CI**) menutup
 asisten desktop, skin & tema, layar pilih karakter (termasuk preset ukuran
 100/66/33), jendela/input, otak jawaban, hotkey, sampai backup/restore.
 Runner-nya memulihkan `~/.lifeos` (skin/kscale/tema) seperti semula — aman

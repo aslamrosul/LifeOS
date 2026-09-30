@@ -15,6 +15,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+import _state                 # jaring pengaman state ~/.lifeos
+_state.guard()                # snapshot kini, pulih saat keluar
 sys.path.insert(0, str(ROOT / "desk"))
 sys.argv = ["verify_backup.py"]
 

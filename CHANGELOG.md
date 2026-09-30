@@ -23,8 +23,9 @@ detailnya ada di `git log`.
   berubah, di-clamp supaya selalu muat layar.
 - **Kustom tema**: preset Bunny, wallpaper sidebar, foto profil, idle GIF,
   bubble sapaan & kartu motivasi (warna/teks) — semuanya di `theme.json`.
-- **Hotkey global `Ctrl+Alt+K`** (memanggil/menaikkan asisten) + ikon tray
-  (Buka LifeOS, Overlay kucing, Keluar).
+- **Hotkey global `Ctrl+Alt+K`** — toggle: tekan saat sembunyi = tampilkan,
+  tekan saat tampil = sembunyikan (edge-triggered, tahan tombol tidak nembak)
+  + ikon tray (Buka LifeOS, Overlay kucing, Keluar).
 - **`lifeos backup` / `lifeos restore`** — cadangkan `~/.lifeos` (DB lewat API
   backup SQLite, WAL/SHM dibersihkan) ke zip; `secrets.json` hanya ikut kalau
   `--with-secrets`; restore menolak selama daemon hidup dan membuat cadangan
@@ -37,7 +38,7 @@ detailnya ada di `git log`.
   exception di `__main__` dan di callback Tk (`report_callback_exception`) —
   penyebab paling sering jendela hilang tanpa bekas karena berjalan tanpa
   console.
-- **10 suite verifikasi** (315 pemeriksaan lokal / 318 di CI) di `tests/`
+- **10 suite verifikasi** (317 pemeriksaan lokal / 320 mode CI) di `tests/`
   dengan `tests/run_all.py` (memulihkan `~/.lifeos` setelah jalan) dan
   `tests/secret_scan.py` (memastikan tak ada token/key yang masuk repo).
 - **GitHub Actions** `.github/workflows/ci.yml`: kompilasi semua `.py`,
@@ -63,13 +64,20 @@ detailnya ada di `git log`.
 - Preset Bunny memakai latar warna polos (sebelumnya tembus).
 - 5 temuan pyflakes dibersihkan (f-string tanpa placeholder, impor mati,
   variabel mati).
+- **Suite yang dijalankan langsung tidak lagi menimpa state pengguna.**
+  `python tests/verify_cs_scale.py` (tanpa runner) dulu menulis
+  `kscale.txt`/`skin.txt`/`theme.json` dan tidak pernah mengembalikannya —
+  preset ukuran 66% pernah hilang diam-diam menjadi 33%. Kini tiap suite
+  memanggil jaring pengaman `tests/_state.py`: snapshot saat mulai,
+  pemulihan otomatis saat proses keluar (sukses maupun gagal).
 
 ### Diubah
 
 - `desk/assistant.py` **dipecah murni secara struktural** 3.311 → 2.370 baris
   menjadi `uikit.py`, `theme.py`, `charselect.py`, `hotkey.py`, `tray.py`
-  (mixin + impor datar) — perilaku tidak berubah, diverifikasi ulang 315/318
-  cek. `THEME` kini dimutasi di tempat, bukan di-rebind, supaya seluruh modul
+  (mixin + impor datar) — perilaku tidak berubah, diverifikasi ulang seluruh
+  suite (317 lokal / 320 mode CI). `THEME` kini dimutasi di tempat, bukan
+  di-rebind, supaya seluruh modul
   melihat objek yang sama.
 - Uji dibuat **tidak lagi bergantung mesin**: ukuran layar pilih karakter
   dihitung dari rumus clamp (runner 1024×768), cek fokus/snippet dilewati bila

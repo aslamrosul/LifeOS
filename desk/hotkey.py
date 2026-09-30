@@ -30,7 +30,7 @@ class HotkeyMixin:
         """Satu kali cek hotkey — edge-triggered, satu tean = satu aksi."""
         if hit and self._hk_armed:
             self._hk_armed = False
-            self._act_q.put("show")
+            self._act_q.put("toggle")
         elif not hit:
             self._hk_armed = True
 
@@ -98,7 +98,7 @@ class HotkeyMixin:
         def wndproc(hwnd, msg, wp, lp):
             try:
                 if msg == WM_HOTKEY:
-                    self._act_q.put("show")
+                    self._act_q.put("toggle")
                     return 0
             except Exception:
                 pass

@@ -27,6 +27,8 @@ import traceback
 from pathlib import Path
 
 sys.path.insert(0, str(ROOT))
+import _state                 # jaring pengaman state ~/.lifeos
+_state.guard()                # snapshot kini, pulih saat keluar
 sys.argv = ["assistant.py", "kucing"]
 
 spec = importlib.util.spec_from_file_location(

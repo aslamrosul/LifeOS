@@ -18,6 +18,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(ROOT))
+import _state                 # jaring pengaman state ~/.lifeos
+_state.guard()                # snapshot kini, pulih saat keluar
 sys.path.insert(0, str(ROOT / "desk"))
 sys.argv = ["assistant.py", "kucing"]
 

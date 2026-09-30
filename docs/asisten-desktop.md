@@ -51,7 +51,7 @@ atau `Ctrl+Alt+K`.
 | `🎭` | layar pilih karakter |
 | `📱` | buka Telegram (skin komik) |
 | grip ▨ kanan-bawah | seret = ubah ukuran (tersimpan), klik ganda = reset 100% |
-| `Ctrl+Alt+K` | global: **panggil** asisten (munculkan & diangkat ke depan) — bukan toggle; menyembunyikan lewat `✕` / `–` atau menu tray |
+| `Ctrl+Alt+K` | global: **toggle** — tekan saat sembunyi = tampilkan, tekan saat tampil = sembunyikan |
 
 Di skin **aplikasi**, pemilih karakter ada di sidebar: **🎮 Pilih Karakter**.
 
@@ -132,10 +132,14 @@ Modul di `desk/` diimpor sebagai paket datar (`from uikit import ...`) karena
   **"LifeOS Hotkey"** (kelas `LifeOSHotkeyWnd`).
 - **Cadangan**: kalau kombinasi sudah terpegang proses lain, jatuh ke polling
   tiap 50 ms lewat `GetAsyncKeyState`.
+- **Perilaku**: satu tekan saat asisten tersembunyi = **tampilkan**
+  (deiconify + topmost + lift); satu tekan saat sedang tampil =
+  **sembunyikan** — toggle, edge-triggered (tahan tombol tidak nembak).
 - **Tray**: `pystray` opsional — kalau tidak terpasang, asisten tetap jalan
   dan hotkey tetap berfungsi. Menunya cuma **Buka LifeOS** (klik ganda),
   **Overlay kucing**, dan **Keluar**; menyembunyikan hanya lewat `✕` / `–`
-  di jendela, memanggilnya lewat tray atau `Ctrl+Alt+K`.
+  di jendela atau `Ctrl+Alt+K`. Menu tray sengaja **bukan** toggle —
+  "Buka LifeOS" harus selalu memanggil, bukan malah menyembunyikan.
 
 ---
 
@@ -209,8 +213,8 @@ python lifeos.py restore "<zip>" --yes --force
 ## Verifikasi
 
 ```powershell
-python tests/run_all.py              # 10 suite, 315 pemeriksaan
-python tests/run_all.py --ci         # mode CI: screenshot dilewati
+python tests/run_all.py              # 10 suite, 317 pemeriksaan
+python tests/run_all.py --ci         # mode CI: screenshot dilewati (320 cek)
 python -m pyflakes desk lifeos.py core/backup.py tests   # gerbang CI
 ```
 
@@ -220,3 +224,9 @@ Suite yang menyentuh asisten desktop: `verify_ui`, `verify_theme`,
 
 `verify_hotkey` butuh asisten **tidak berjalan** (hotkey hanya boleh dipegang
 satu proses) — runner mendeteksi dan melewatkannya sendiri.
+
+Jaring pengaman state: `run_all.py` menyimpan lalu memulihkan
+`theme.json` / `skin.txt` / `kscale.txt` / `model.txt`. Untuk suite yang
+dijalankan **langsung** (`python tests/verify_theme.py`), modul
+`tests/_state.py` memulihkannya sendiri saat proses keluar — preset ukuran
+Anda tidak bisa lagi tertimpa diam-diam oleh uji.

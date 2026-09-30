@@ -21,6 +21,8 @@ import time
 from ctypes import wintypes
 
 sys.path.insert(0, str(ROOT / "desk"))
+import _state                 # jaring pengaman state ~/.lifeos
+_state.guard()                # snapshot kini, pulih saat keluar
 import assistant as A  # noqa: E402
 
 FAILS = []
@@ -94,7 +96,7 @@ if got:
 before = app._act_q.qsize()
 u32.PostMessageW(hk, 0x0312, 0x4C4F, (0x4B << 16) | 0x0003)
 time.sleep(0.4)
-ck("WM_HOTKEY -> aksi 'show' terantre", app._act_q.qsize() > before,
+ck("WM_HOTKEY -> aksi 'toggle' terantre", app._act_q.qsize() > before,
    app._act_q.qsize() - before)
 
 app._dead = False

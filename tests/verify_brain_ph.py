@@ -22,6 +22,8 @@ import sys
 import time
 
 sys.path.insert(0, str(ROOT))
+import _state                 # jaring pengaman state ~/.lifeos
+_state.guard()                # snapshot kini, pulih saat keluar
 sys.path.insert(0, str(ROOT / "desk"))
 
 FAILS = []
