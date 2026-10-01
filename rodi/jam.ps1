@@ -15,12 +15,13 @@
         powershell -ExecutionPolicy Bypass -File rodi\jam.ps1 -Aksi hapus -Nama Siang
         powershell -ExecutionPolicy Bypass -File rodi\jam.ps1 -Aksi jalan
         powershell -ExecutionPolicy Bypass -File rodi\jam.ps1 -Aksi sekali -Jam "10:00" -BerhentiJam 12
+        powershell -ExecutionPolicy Bypass -File rodi\jam.ps1 -Aksi otonom
         powershell -ExecutionPolicy Bypass -File rodi\jam.ps1 -Aksi jeda
         powershell -ExecutionPolicy Bypass -File rodi\jam.ps1 -Aksi lanjut
         powershell -ExecutionPolicy Bypass -File rodi\jam.ps1 -Aksi copot -Apply
 #>
 param(
-    [string]$Aksi = "status",   # status|pasang|copot|tambah|hapus|jalan|sekali|jeda|lanjut
+    [string]$Aksi = "status",   # status|pasang|copot|tambah|hapus|jalan|sekali|otonom|antrean|jeda|lanjut
     [string]$Nama = "",
     [string]$Jam = "",
     [int]$BatasJam = 0,
@@ -112,8 +113,10 @@ function Show-Status() {
         $diDalam = if (In-Window $sh $nowMin) { "YA" } else { "-" }
         $stopTxt = if ([int]$sh.berhentiJam -eq 0) { "00:00" } else { "{0:D2}:00" -f [int]$sh.berhentiJam }
         $sched = if ($st.Ada) { "$($st.Status), berikut $($st.Next)" } else { "BELUM TERPASANG" }
-        Say ("[{0}] {1} mulai {2} s/d {3} (maks {4} jam) aktif={5} diJam={6} sched={7}" -f `
-            $sh.nama, $sh.task, $sh.jam, $stopTxt, $sh.batasJam, $sh.aktif, $diDalam, $sched)
+        $maksTxt = if ([int]$sh.batasJam -le 0) { "tanpa batas" } else { "maks $([int]$sh.batasJam) jam" }
+        $mode = if ($sh.otonom) { "otonom" } else { "antrean" }
+        Say ("[{0}] {1} mulai {2} s/d {3} ({4}, {5}) aktif={6} diJam={7} sched={8}" -f `
+            $sh.nama, $sh.task, $sh.jam, $stopTxt, $maksTxt, $mode, $sh.aktif, $diDalam, $sched)
     }
     # Peringatan tumpang tindih (perkiraan, asumsi shift sehari).
     for ($a = 0; $a -lt $shifts.Count; $a++) {
@@ -162,15 +165,20 @@ function Sync-Tasks($copot) {
     }
     foreach ($sh in $shifts) {
         if (-not $sh.aktif) { Say "- lewati $($sh.nama) (nonaktif)"; continue }
+        $mode = if ($sh.otonom) { "otonom" } else { "antrean" }
+        $maksTxt = if ([int]$sh.batasJam -le 0) { "tanpa batas" } else { "maks $([int]$sh.batasJam) jam" }
+        $extra = (Stop-Extra $sh)
+        if ($sh.otonom) { $extra += " -Otonom" }
         if (-not $Apply) {
-            Say ("- akan pasang {0} harian {1} maks {2} jam{3} (tambah -Apply)" -f $sh.task, $sh.jam, $sh.batasJam, (Stop-Extra $sh))
+            Say ("- akan pasang {0} harian {1} {2} {3}{4} (tambah -Apply)" -f $sh.task, $sh.jam, $maksTxt, $mode, $extra)
             continue
         }
-        $arg = "-WindowStyle Hidden -ExecutionPolicy Bypass -File `"$RodiScript`"$(Stop-Extra $sh)"
+        $arg = "-WindowStyle Hidden -ExecutionPolicy Bypass -File `"$RodiScript`"$extra"
         $act = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $arg
         $trg = New-ScheduledTaskTrigger -Daily -At $sh.jam
+        $limit = if ([int]$sh.batasJam -le 0) { [TimeSpan]::Zero } else { New-TimeSpan -Hours ([int]$sh.batasJam) }
         $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries `
-            -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours ([int]$sh.batasJam)) `
+            -DontStopIfGoingOnBatteries -ExecutionTimeLimit $limit `
             -StartWhenAvailable
         Register-ScheduledTask -TaskName $sh.task -Action $act -Trigger $trg `
             -Settings $set -Description "LifeOS Rodi: antrean opencode headless" -Force | Out-Null
@@ -181,12 +189,12 @@ function Sync-Tasks($copot) {
 function Add-Shift() {
     if (-not $Nama) { Say "Isi -Nama."; exit 2 }
     if ((Parse-Jam $Jam) -lt 0) { Say "Jam '$Jam' salah. Format HH:mm (mis. 03:00)."; exit 2 }
-    if ($BatasJam -lt 1 -or $BatasJam -gt 12) { Say "BatasJam 1-12."; exit 2 }
+    if ($BatasJam -lt 0 -or $BatasJam -gt 12) { Say "BatasJam 0-12 (0 = tanpa batas)."; exit 2 }
     if ($BerhentiJam -lt 0 -or $BerhentiJam -gt 23) { Say "BerhentiJam 0-23 (0 = sampai tengah malam)."; exit 2 }
     $shifts = Get-Shifts
     if ($shifts | Where-Object { $_.nama -eq $Nama }) { Say "Shift '$Nama' sudah ada."; exit 2 }
     $task = "LifeOS-Rodi-$Nama"
-    $shifts += [pscustomobject]@{ nama = $Nama; task = $task; jam = $Jam; batasJam = $BatasJam; berhentiJam = $BerhentiJam; aktif = $true }
+    $shifts += [pscustomobject]@{ nama = $Nama; task = $task; jam = $Jam; batasJam = $BatasJam; berhentiJam = $BerhentiJam; aktif = $true; otonom = $true }
     Save-Shifts $shifts
     Say "+ shift '$Nama' tersimpan (task $task). Jalankan '-Aksi pasang -Apply' untuk pasang scheduler."
 }
@@ -200,9 +208,11 @@ function Remove-Shift() {
     Say "- shift '$Nama' dihapus dari config. Task scheduler-nya copot via '-Aksi copot -Apply' bila perlu."
 }
 
-function Launch-Rodi($stopHour, $maxIter) {
+function Launch-Rodi($stopHour, $maxIter, $extra) {
+    if (-not $extra) { $extra = @() }
     $args = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $RodiScript, "-MaxIter", "$maxIter")
     if ([int]$stopHour -gt 0) { $args += @("-StopHour", "$([int]$stopHour)") }
+    $args += $extra
     & powershell @args
 }
 
@@ -219,7 +229,43 @@ function Run-Now() {
         Say "! -Paksa: pakai shift $($sh.nama)."
     }
     Say ("Jalan shift {0} (StopHour {1})..." -f $sh.nama, $sh.berhentiJam)
-    Launch-Rodi $sh.berhentiJam $MaxIter
+    $extra = @()
+    if ($sh.otonom) { $extra += "-Otonom" }
+    Launch-Rodi $sh.berhentiJam $MaxIter $extra
+}
+
+function Run-Antrean() {
+    # Mode antrean manual (queue.md), sekali jalan.
+    $shifts = Get-Shifts
+    $now = Get-Date
+    $nowMin = $now.Hour * 60 + $now.Minute
+    $sh = $null
+    if ($Nama) { $sh = $shifts | Where-Object { $_.nama -eq $Nama } | Select-Object -First 1 }
+    else { $sh = $shifts | Where-Object { $_.aktif -and (In-Window $_ $nowMin) } | Select-Object -First 1 }
+    if (-not $sh) {
+        if (-not $Paksa) { Say "Di luar jam kerja. Pakai -Nama, atau -Paksa untuk tetap jalan."; exit 1 }
+        $sh = $shifts | Where-Object { $_.aktif } | Select-Object -First 1
+        Say "! -Paksa: pakai shift $($sh.nama)."
+    }
+    Say ("Antrean shift {0} (StopHour {1})..." -f $sh.nama, $sh.berhentiJam)
+    Launch-Rodi $sh.berhentiJam $MaxIter @("-Antrean")
+}
+
+function Run-Otonom() {
+    # AI tulis prompt sendiri dari tujuan.md. Tanpa antrean, tanpa manusia.
+    $shifts = Get-Shifts
+    $now = Get-Date
+    $nowMin = $now.Hour * 60 + $now.Minute
+    $sh = $null
+    if ($Nama) { $sh = $shifts | Where-Object { $_.nama -eq $Nama } | Select-Object -First 1 }
+    else { $sh = $shifts | Where-Object { $_.aktif -and (In-Window $_ $nowMin) } | Select-Object -First 1 }
+    if (-not $sh) {
+        if (-not $Paksa) { Say "Di luar jam kerja. Pakai -Nama, atau -Paksa untuk tetap jalan."; exit 1 }
+        $sh = $shifts | Where-Object { $_.aktif } | Select-Object -First 1
+        Say "! -Paksa: pakai shift $($sh.nama)."
+    }
+    Say ("Otonom shift {0} (StopHour {1})..." -f $sh.nama, $sh.berhentiJam)
+    Launch-Rodi $sh.berhentiJam $MaxIter @("-Otonom")
 }
 
 function Run-Sekali() {
@@ -249,7 +295,9 @@ switch ($Aksi.ToLower()) {
     "hapus"  { Remove-Shift }
     "jalan"  { Run-Now }
     "sekali" { Run-Sekali }
+    "otonom" { Run-Otonom }
+    "antrean" { Run-Antrean }
     "jeda"   { New-Item -ItemType File -Force $StopFile | Out-Null; Say "+ jeda: berkas STOP dibuat." }
     "lanjut" { Remove-Item $StopFile -Force -ErrorAction SilentlyContinue; Say "+ lanjut: berkas STOP dihapus." }
-    default  { Say "Aksi '$Aksi' tidak dikenal: status|pasang|copot|tambah|hapus|jalan|sekali|jeda|lanjut."; exit 2 }
+    default  { Say "Aksi '$Aksi' tidak dikenal: status|pasang|copot|tambah|hapus|jalan|sekali|otonom|antrean|jeda|lanjut."; exit 2 }
 }

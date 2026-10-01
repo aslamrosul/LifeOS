@@ -9,7 +9,8 @@
         lifeos.exe --version | doctor | status | note | task | serve ...
 
     Yang ikut terkemas: seluruh inti (core/, modules/, agents/, notify/,
-    capture/) + aset dashboard (web/). tkinter, Pillow dan pystray sengaja
+    capture/) + aset dashboard (web/) + **tkinter untuk wizard setup**
+    (`lifeos setup` grafis saat pertama klik 2x). Pillow dan pystray sengaja
     DIKECUALIKAN — hanya asisten desktop yang membutuhkannya, dan asisten
     tetap dijalankan dari source lewat install.ps1 (lebih ringan begini).
 
@@ -42,11 +43,12 @@ if ($LASTEXITCODE -ne 0) {
 # --onefile : satu berkas, mudah diunduh dari halaman Release.
 # --clean   : bersihkan cache analisis supaya hasilnya deterministik.
 # --windowed TIDAK dipakai: lifeos.exe adalah CLI (butuh stdout).
+# tkinter SENGAJA diikutkan: wizard `lifeos setup` grafis untuk klik 2x
+# pertama. Pillow/pystray/pynput tetap dikecualikan (hanya asisten desktop).
 python -m PyInstaller --noconfirm --clean --onefile `
     --name lifeos `
     --add-data "web;web" `
     --add-data "dashboard;dashboard" `
-    --exclude-module tkinter `
     --exclude-module PIL `
     --exclude-module pystray `
     --exclude-module pynput `

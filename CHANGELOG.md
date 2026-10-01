@@ -4,6 +4,17 @@ Perubahan penting LifeOS. Format mengikuti
 [Keep a Changelog](https://keepachangelog.com/id/1.1.0/); nomor versi sama
 dengan `APP_VERSION` di `core/config.py`.
 
+## [1.2.0] - 2026-10-02
+
+### Ditambahkan
+
+- **Wizard setup kesan pertama** (`lifeos setup`, Tk + fallback teks):
+  Welcome Asya pixel -> Vault (milik mesin ini, tak bergabung ke siapa pun)
+  -> Telegram (**default lewati**, tes koneksi bila setup) -> Tutorial 5
+  halaman bertombol **Buka** (dashboard asli per halaman) + shortcut ->
+  Selesai. Klik 2x pertama otomatis ke sini via `app.setup_done`.
+- **EXE membawa tkinter** (wizard grafis ikut; Pillow/pystray tetap tidak).
+
 ## [1.1.1] - 2026-10-01
 
 ### Ditambahkan

@@ -853,6 +853,13 @@ def cmd_focus(args) -> int:
     return 0
 
 
+def cmd_setup(args) -> int:
+    """Wizard kesan pertama: vault, Telegram (opsional), tutorial."""
+    from desk import setup_wizard
+
+    return int(setup_wizard.cmd_entry(args) or 0)
+
+
 def cmd_serve(args) -> int:
     from core.server import serve
     from core.sync import sync_async
@@ -1120,6 +1127,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-scan", action="store_true", help="jangan pindai saat start")
     p.set_defaults(func=cmd_serve)
 
+    p = sub.add_parser("setup", help="wizard kesan pertama (vault, Telegram, tutorial)")
+    p.add_argument("--terminal", action="store_true", help="paksa mode teks (tanpa Tk)")
+    p.add_argument("--check", action="store_true", help="hanya laporkan status setup")
+    p.set_defaults(func=cmd_setup)
+
     p = sub.add_parser("telegram", help="konfigurasi notifikasi Telegram")
     p.add_argument("action", nargs="?", default="help",
                    choices=["setup", "test", "send", "help"])
@@ -1138,9 +1150,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if not getattr(args, "command", None):
-        # Klik dua kali (EXE / .command / .desktop) tanpa argumen = langsung
-        # jalankan dashboard di browser. --help/--version tetap ditangani
-        # argparse sebelum sampai sini.
+        # Klik dua kali (EXE / .command / .desktop) tanpa argumen:
+        # pengguna baru -> wizard dulu; sisanya langsung dashboard.
+        # --help/--version tetap ditangani argparse sebelum sampai sini.
+        from desk import setup_wizard
+
+        if setup_wizard.needs_setup():
+            code = setup_wizard.cmd_entry(
+                type("Args", (), {"check": False, "terminal": False})())
+            if code != 0:
+                return code
         import argparse as _argparse
 
         serve_args = _argparse.Namespace(host=None, port=None, open=True,

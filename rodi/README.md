@@ -21,8 +21,12 @@ powershell -ExecutionPolicy Bypass -File rodi\rodi.ps1 -DryRun
 # Sekali jalan (satu item antrean) — untuk tes
 powershell -ExecutionPolicy Bypass -File rodi\rodi.ps1 -Once
 
-# Jalan penuh (dipakai scheduler): sampai antrean habis / jam 00:00 / 6 item
+# Jalan penuh = mode OTONOM (default): AI tulis prompt sendiri dari tujuan.md.
+# (item berjalan boleh lewat jam berhenti; item baru tidak dimulai)
 powershell -ExecutionPolicy Bypass -File rodi\rodi.ps1
+
+# Mode antrean(queue.md) bila perlu perintah manual:
+powershell -ExecutionPolicy Bypass -File rodi\rodi.ps1 -Antrean
 ```
 
 ## Atur jam kerja
@@ -71,11 +75,15 @@ powershell -ExecutionPolicy Bypass -File rodi\install-rodi.ps1 -Uninstall -Apply
 
 ## Aturan keras (jangan dilonggarkan diam-diam)
 
-1. Hanya prompt dari `queue.md` yang jalan — rodi tidak pernah mengarang.
-2. Berhenti otomatis: lewat jam berhenti shift (00:00 malam / 08:00 pagi),
-   berkas `STOP` ada, antrean habis,
+1. Prompt dari `queue.md` yang sudah disetujui — atau mode `-Otonom` yang baca
+   `tujuan.md` lalu AI tulis prompt sendiri tiap putaran (tanpa manusia).
+   Rodi tidak pernah mengarang di luar dua sumber itu.
+2. Berhenti otomatis: tidak mulai item baru lewat jam berhenti shift
+   (item yang sedang berjalan diselesaikan dulu, boleh lewat jam),
+   berkas `STOP` ada, antrean habis / STATUS: SELESAI,
    6 item tercapai, atau opencode gagal auth (lapor via Telegram).
-3. Tiap item dibatasi 10 menit (`Wait-Job` + `Stop-Job`).
+3. Tiap item jalan SAMPAI SELESAI tanpa batas waktu. Scheduler juga tanpa
+   batas eksekusi (`batasJam: 0`). Rem darurat: berkas `STOP`.
 4. Prompt yang cocok blocklist destruktif (`Remove-Item C:\`, `Format-`,
    `DROP TABLE`, `rm -rf /`…) ditandai `[SKIP-BAHAYA]`, tidak dijalankan.
 5. Hasil tiap item: `runs/<waktu>.log` + `lifeos log --source rodi`.

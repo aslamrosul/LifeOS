@@ -166,5 +166,11 @@ ck("save_asset menolak .exe dan data raksasa",
    and "tolak-besar" in (p.stdout or ""),
    ((p.stdout or "") + (p.stderr or ""))[-300:])
 
+# ---- 9. wizard setup --check (headless, tanpa Tk) ----------------------------
+code, out = run("setup", "--check")
+ck("setup --check keluar 0", code == 0, out[-300:])
+ck("setup --check melapor vault + telegram",
+   "vault" in out and "telegram" in out, out[-300:])
+
 print(f"\n{PASS} PASS / {FAIL} FAIL (total {PASS + FAIL})")
 sys.exit(1 if FAIL else 0)

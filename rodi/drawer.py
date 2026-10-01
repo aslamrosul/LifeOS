@@ -69,6 +69,18 @@ def save_shifts(shifts):
     )
 
 
+def add_queue_item(text):
+    """Tambah baris antrean ke queue.md. Kembalikan True bila tersimpan."""
+    text = (text or "").strip().replace("\n", " ")
+    if not text:
+        return False
+    cur = QUEUE_FILE.read_text(encoding="utf-8") if QUEUE_FILE.is_file() else ""
+    if cur and not cur.endswith("\n"):
+        cur += "\n"
+    QUEUE_FILE.write_text(cur + "- [ ] " + text + "\n", encoding="utf-8")
+    return True
+
+
 def queue_counts():
     buka = selesai = 0
     if QUEUE_FILE.is_file():
@@ -149,6 +161,40 @@ def hotkey_loop(on_press, on_fail=None):
 
 
 # --------------------------------------------------------------------------- #
+# Tooltip hover (stdlib saja)
+# --------------------------------------------------------------------------- #
+class Tip:
+    def __init__(self, root):
+        self.root = root
+        self.win = None
+
+    def show(self, widget, text):
+        self.hide()
+        try:
+            x = widget.winfo_rootx() + 10
+            y = widget.winfo_rooty() + widget.winfo_height() + 4
+        except Exception:
+            return
+        import tkinter as tk
+        win = tk.Toplevel(self.root)
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        tk.Label(win, text=text, bg="#ffffe1", fg="#111111",
+                 font=("Segoe UI", 8), wraplength=260, justify="left",
+                 padx=6, pady=4).pack()
+        win.geometry("+%d+%d" % (x, y))
+        self.win = win
+
+    def hide(self, _event=None):
+        if self.win is not None:
+            try:
+                self.win.destroy()
+            except Exception:
+                pass
+            self.win = None
+
+
+# --------------------------------------------------------------------------- #
 # GUI laci
 # --------------------------------------------------------------------------- #
 def build_gui(start_visible, ping=False):
@@ -169,6 +215,13 @@ def build_gui(start_visible, ping=False):
 
     BG, FG, ACC = "#1b1e24", "#e8eaf0", "#7aa2f7"
     state = {"visible": False, "rows": []}
+    tipbox = Tip(root)
+
+    def tip(w, text):
+        w.bind("<Enter>", lambda _e: tipbox.show(w, text))
+        w.bind("<Leave>", tipbox.hide)
+        w.bind("<ButtonPress>", tipbox.hide)
+        return w
 
     def style(w, **kw):
         bg = kw.pop("bg", BG)
@@ -235,23 +288,27 @@ def build_gui(start_visible, ping=False):
             style(tk.Label(top, text=sh["nama"], font=("Segoe UI", 9, "bold"),
                            width=10, anchor="w")).pack(side="left")
             aktif = tk.BooleanVar(value=bool(sh.get("aktif", True)))
-            style(tk.Checkbutton(top, text="aktif", variable=aktif,
-                                 selectcolor=BG, activebackground=BG)).pack(side="right")
+            tip(style(tk.Checkbutton(top, text="aktif", variable=aktif,
+                                     selectcolor=BG, activebackground=BG)),
+                "Centang = shift ikut scheduler. Lepas = dilewati.").pack(side="right")
             mid = style(tk.Frame(fr))
             mid.pack(fill="x")
             style(tk.Label(mid, text="mulai", font=("Segoe UI", 8))).pack(side="left")
-            e_mulai = style(tk.Entry(mid, width=6, font=("Consolas", 9),
-                                     bg="#262b33", insertbackground=FG))
+            e_mulai = tip(style(tk.Entry(mid, width=6, font=("Consolas", 9),
+                                            bg="#262b33", insertbackground=FG)),
+                              "Jam mulai shift (HH:MM, mis. 20:30).")
             e_mulai.insert(0, sh["jam"])
             e_mulai.pack(side="left", padx=2)
             style(tk.Label(mid, text="s/d", font=("Segoe UI", 8))).pack(side="left")
-            e_stop = style(tk.Entry(mid, width=6, font=("Consolas", 9),
-                                    bg="#262b33", insertbackground=FG))
+            e_stop = tip(style(tk.Entry(mid, width=6, font=("Consolas", 9),
+                                           bg="#262b33", insertbackground=FG)),
+                             "Jam berhenti (HH:00, mis. 08:00). 00:00 = sampai tengah malam.")
             e_stop.insert(0, stop_to_text(sh["berhentiJam"]))
             e_stop.pack(side="left", padx=2)
             style(tk.Label(mid, text="maks", font=("Segoe UI", 8))).pack(side="left")
-            e_maks = style(tk.Entry(mid, width=3, font=("Consolas", 9),
-                                    bg="#262b33", insertbackground=FG))
+            e_maks = tip(style(tk.Entry(mid, width=3, font=("Consolas", 9),
+                                           bg="#262b33", insertbackground=FG)),
+                             "Batas lama scheduler (jam). 0 = tanpa batas.")
             e_maks.insert(0, str(sh["batasJam"]))
             e_maks.pack(side="left", padx=2)
             style(tk.Label(mid, text="jam", font=("Segoe UI", 8))).pack(side="left")
@@ -264,8 +321,9 @@ def build_gui(start_visible, ping=False):
                 log("shift '%s' dihapus." % nama)
                 refresh()
 
-            style(tk.Button(mid, text="x", font=("Segoe UI", 8), fg="#f7768e",
-                            command=hapus, width=2)).pack(side="right")
+            tip(style(tk.Button(mid, text="x", font=("Segoe UI", 8), fg="#f7768e",
+                                 command=hapus, width=2)),
+                "Hapus shift ini (minta konfirmasi dulu).").pack(side="right")
             state["rows"].append({"nama": sh["nama"], "task": sh["task"],
                                   "aktif": aktif, "mulai": e_mulai,
                                   "stop": e_stop, "maks": e_maks,
@@ -273,6 +331,10 @@ def build_gui(start_visible, ping=False):
 
     def simpan():
         baru = []
+        try:
+            lama = {s["nama"]: s for s in load_shifts()}
+        except Exception:
+            lama = {}
         for r in state["rows"]:
             mulai = r["mulai"].get().strip()
             stop = r["stop"].get().strip()
@@ -289,13 +351,14 @@ def build_gui(start_visible, ping=False):
                 messagebox.showerror("Jam salah",
                                      "'%s': berhenti harus HH:00 (00:00 = tengah malam)." % r["nama"])
                 return
-            if not 1 <= maks <= 12:
+            if not 0 <= maks <= 12:
                 messagebox.showerror("Jam salah",
-                                     "'%s': maks 1-12 jam." % r["nama"])
+                                     "'%s': maks 0-12 jam (0 = tanpa batas)." % r["nama"])
                 return
             baru.append({"nama": r["nama"], "task": r["task"], "jam": mulai,
                          "batasJam": maks, "berhentiJam": bh,
-                         "aktif": bool(r["aktif"].get())})
+                         "aktif": bool(r["aktif"].get()),
+                         "otonom": bool(lama.get(r["nama"], {}).get("otonom", False))})
         save_shifts(baru)
         log("tersimpan %s." % dt.datetime.now().strftime("%H:%M:%S"))
         refresh()
@@ -303,9 +366,9 @@ def build_gui(start_visible, ping=False):
     btns = style(tk.Frame(root))
     btns.pack(fill="x", padx=10, pady=4)
 
-    def tombol(txt, cmd):
-        return style(tk.Button(btns, text=txt, command=cmd, bg="#262b33",
-                               activebackground="#333a45", padx=4))
+    def tombol(txt, cmd, t=""):
+        return tip(style(tk.Button(btns, text=txt, command=cmd, bg="#262b33",
+                                   activebackground="#333a45", padx=4)), t)
 
     def async_run(*args):
         log("jalan: jam.ps1 %s ..." % " ".join(args))
@@ -314,21 +377,40 @@ def build_gui(start_visible, ping=False):
             root.after(0, lambda: log("[rc=%d]\n%s" % (rc, out[-1500:])))
         threading.Thread(target=kerja, daemon=True).start()
 
-    tombol("Simpan jam", simpan).pack(side="left")
-    tombol("Terapkan", lambda: async_run("-Aksi", "pasang", "-Apply")).pack(side="left")
-    tombol("Status", lambda: async_run()).pack(side="left")
-    tombol("Jeda", lambda: async_run("-Aksi", "jeda")).pack(side="left")
-    tombol("Lanjut", lambda: async_run("-Aksi", "lanjut")).pack(side="left")
+    tombol("Simpan jam", simpan,
+            "Simpan semua jam di atas ke shifts.json (belum pasang scheduler).").pack(side="left")
+    tombol("Terapkan", lambda: async_run("-Aksi", "pasang", "-Apply"),
+            "Pasang scheduler Windows sesuai shifts.json (butuh sekali tiap ubah jam).").pack(side="left")
+    tombol("Status", lambda: async_run(),
+            "Tampilkan kondisi shift, scheduler, antrean, dan log terakhir di kotak bawah.").pack(side="left")
+
+    btns2 = style(tk.Frame(root))
+    btns2.pack(fill="x", padx=10)
+
+    def tombol2(txt, cmd, t=""):
+        return tip(style(tk.Button(btns2, text=txt, command=cmd, bg="#262b33",
+                                   activebackground="#333a45", padx=4)), t)
+
+    tombol2("Otonom", lambda: async_run("-Aksi", "otonom"),
+            "AI tulis prompt sendiri dari tujuan.md, jalan sampai SELESAI. Tanpa antrean.").pack(side="left")
+    tombol2("Antrean", lambda: async_run("-Aksi", "antrean"),
+            "Jalankan antrean manual queue.md (isi dulu baris - [ ] di queue.md).").pack(side="left")
+    tombol2("Jeda", lambda: async_run("-Aksi", "jeda"),
+            "Hentikan rodi darurat (buat berkas STOP). Scheduler yang jalan berikutnya dilewati.").pack(side="left")
+    tombol2("Lanjut", lambda: async_run("-Aksi", "lanjut"),
+            "Cabut jeda (hapus berkas STOP) agar rodi jalan lagi.").pack(side="left")
 
     # -- tambah shift ------------------------------------------------------ #
     addf = style(tk.Frame(root))
     addf.pack(fill="x", padx=10, pady=2)
     style(tk.Label(addf, text="baru:", font=("Segoe UI", 8))).pack(side="left")
-    e_nama = style(tk.Entry(addf, width=8, font=("Segoe UI", 9),
-                            bg="#262b33", insertbackground=FG))
+    e_nama = tip(style(tk.Entry(addf, width=8, font=("Segoe UI", 9),
+                                bg="#262b33", insertbackground=FG)),
+                   "Nama shift baru (mis. Siang). Berhenti default 14:00 maks 2 jam, ubah setelahnya.")
     e_nama.pack(side="left", padx=2)
-    e_jam = style(tk.Entry(addf, width=6, font=("Consolas", 9),
-                           bg="#262b33", insertbackground=FG))
+    e_jam = tip(style(tk.Entry(addf, width=6, font=("Consolas", 9),
+                               bg="#262b33", insertbackground=FG)),
+                  "Jam mulai shift baru (HH:MM).")
     e_jam.insert(0, "12:00")
     e_jam.pack(side="left", padx=2)
 
@@ -342,21 +424,24 @@ def build_gui(start_visible, ping=False):
         log(out[-800:])
         refresh()
 
-    tombol2 = style(tk.Button(addf, text="+", command=tambah, bg="#262b33",
-                              activebackground="#333a45", width=3))
+    tombol2 = tip(style(tk.Button(addf, text="+", command=tambah, bg="#262b33",
+                                   activebackground="#333a45", width=3)),
+                    "Tambah shift terjadwal baru (lalu tekan Simpan jam + Terapkan).")
     tombol2.pack(side="left")
 
     # -- sekali jalan (tanpa terjadwal) -------------------------------------- #
     sekf = style(tk.Frame(root))
     sekf.pack(fill="x", padx=10, pady=2)
     style(tk.Label(sekf, text="sekali:", font=("Segoe UI", 8))).pack(side="left")
-    e_dari = style(tk.Entry(sekf, width=6, font=("Consolas", 9),
-                            bg="#262b33", insertbackground=FG))
+    e_dari = tip(style(tk.Entry(sekf, width=6, font=("Consolas", 9),
+                                bg="#262b33", insertbackground=FG)),
+                   "Awal jendela sekali-jalan (HH:MM). Terisi jam saat laci dibuka.")
     e_dari.insert(0, dt.datetime.now().strftime("%H:%M"))
     e_dari.pack(side="left", padx=2)
     style(tk.Label(sekf, text="s/d", font=("Segoe UI", 8))).pack(side="left")
-    e_sampai = style(tk.Entry(sekf, width=6, font=("Consolas", 9),
-                              bg="#262b33", insertbackground=FG))
+    e_sampai = tip(style(tk.Entry(sekf, width=6, font=("Consolas", 9),
+                                  bg="#262b33", insertbackground=FG)),
+                     "Batas berhenti (HH:00). Tidak masuk scheduler.")
     e_sampai.insert(0, "08:00")
     e_sampai.pack(side="left", padx=2)
 
@@ -375,14 +460,37 @@ def build_gui(start_visible, ping=False):
         async_run("-Aksi", "sekali", "-Jam", e_dari.get().strip(),
                   "-BerhentiJam", str(bh))
 
-    style(tk.Button(sekf, text="Jalan", command=sekali, bg="#262b33",
-                    activebackground="#333a45")).pack(side="left", padx=2)
+    tip(style(tk.Button(sekf, text="Jalan", command=sekali, bg="#262b33",
+                         activebackground="#333a45")),
+        "Jalan SATU kali dalam jendela di atas. Tanpa scheduler, tanpa antrean.").pack(side="left", padx=2)
+
+    # -- tambah antrean manual (tanpa buka file) ----------------------------- #
+    antf = style(tk.Frame(root))
+    antf.pack(fill="x", padx=10, pady=2)
+    style(tk.Label(antf, text="antrean:", font=("Segoe UI", 8))).pack(side="left")
+    e_antre = tip(style(tk.Entry(antf, font=("Segoe UI", 9),
+                                 bg="#262b33", insertbackground=FG)),
+                  "Ketik perintah manual, tekan Tambah. Masuk queue.md sebagai - [ ].")
+    e_antre.pack(side="left", padx=2, fill="x", expand=True)
+
+    def tambah_antrean():
+        if not add_queue_item(e_antre.get()):
+            messagebox.showerror("Kurang", "Isi perintah antrean dulu.")
+            return
+        e_antre.delete(0, "end")
+        log("antrean ditambah.")
+        refresh()
+
+    tip(style(tk.Button(antf, text="Tambah", command=tambah_antrean, bg="#262b33",
+                        activebackground="#333a45")),
+        "Simpan ke queue.md. Jalankan via tombol Antrean.").pack(side="left", padx=2)
 
     # -- catatan ----------------------------------------------------------- #
     style(tk.Label(root, text="CATATAN (tersimpan bertanggal)",
                    font=("Segoe UI", 9, "bold"), fg=ACC)).pack(pady=(6, 0))
-    txt = style(tk.Text(root, height=5, font=("Segoe UI", 9),
-                        bg="#262b33", insertbackground=FG))
+    txt = tip(style(tk.Text(root, height=5, font=("Segoe UI", 9),
+                            bg="#262b33", insertbackground=FG)),
+                "Ketik catatan di sini, lalu Simpan catatan. Otomatis bertanggal.")
     txt.pack(fill="x", padx=10)
 
     def simpan_catatan():
@@ -395,9 +503,10 @@ def build_gui(start_visible, ping=False):
             log("catatan %s tersimpan." % stamp)
             muat_catatan()
 
-    style(tk.Button(root, text="Simpan catatan", command=simpan_catatan,
-                    bg="#262b33", activebackground="#333a45",
-                    fg=FG)).pack(pady=2)
+    tip(style(tk.Button(root, text="Simpan catatan", command=simpan_catatan,
+                       bg="#262b33", activebackground="#333a45",
+                       fg=FG)),
+        "Simpan teks di atas ke catatan.md dengan tanggal-jam.").pack(pady=2)
     lihat = style(tk.Label(root, text="", font=("Segoe UI", 8),
                            justify="left", anchor="w"))
     lihat.pack(fill="x", padx=10)
@@ -418,11 +527,13 @@ def build_gui(start_visible, ping=False):
 
     bot = style(tk.Frame(root))
     bot.pack(fill="x", padx=10, pady=(0, 8))
-    style(tk.Button(bot, text="Sembunyikan (Ctrl+Alt+R)", command=hide,
-                    bg="#262b33", activebackground="#333a45",
-                    fg=FG)).pack(side="left")
-    style(tk.Button(bot, text="Keluar", command=root.destroy, bg="#262b33",
-                    activebackground="#333a45", fg="#f7768e")).pack(side="right")
+    tip(style(tk.Button(bot, text="Sembunyikan (Ctrl+Alt+R)", command=hide,
+                       bg="#262b33", activebackground="#333a45",
+                       fg=FG)),
+        "Sembunyikan laci (tetap jalan di background).").pack(side="left")
+    tip(style(tk.Button(bot, text="Keluar", command=root.destroy, bg="#262b33",
+                        activebackground="#333a45", fg="#f7768e")),
+        "Matikan laci total (scheduler Windows tetap jalan).").pack(side="right")
 
     def hotkey_gagal():
         bootlog("GAGAL daftar Ctrl+Alt+R (dipakai program lain?)")
@@ -451,6 +562,7 @@ def selftest():
     assert isinstance(load_shifts(), list) and len(load_shifts()) >= 2
     b, s = queue_counts()
     assert isinstance(b, int) and isinstance(s, int)
+    assert add_queue_item("") is False and add_queue_item("   ") is False
     print("SELFTEST-OK shifts=%d antrean=%d/%d" % (len(load_shifts()), b, s))
 
 

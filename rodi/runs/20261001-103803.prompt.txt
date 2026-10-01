@@ -1,0 +1,6 @@
+﻿Tujuan UJI: audit read-only repo LifeOS (git status --short + lifeos tasks), JANGAN ubah file apapun. Akhiri jawaban dengan ringkasan + baris STATUS: SELESAI.
+
+HASIL PUTARAN SEBELUMNYA:
+(putaran pertama)
+
+Tutup jawabanmu dengan tepat satu baris 'STATUS: SELESAI' bila tujuan tercapai, atau 'STATUS: LANJUT' bila belum. [Mode non-interaktif: jangan bertanya, ambil keputusan sendiri, kerjakan sampai tuntas tanpa batas waktu, akhiri dengan ringkasan hasil.]

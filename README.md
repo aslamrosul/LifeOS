@@ -99,6 +99,11 @@ Catatan sekali saja: macOS dari unduhan internet kadang ditolak Gatekeeper —
 klik kanan > Open, atau `xattr -d com.apple.quarantine LifeOS.command`.
 Linux (Nautilus): klik kanan > "Allow Launching" sekali.
 
+Klik pertama membuka **wizard setup**: pilih vault (datamu, hanya di laptop
+ini), Telegram **boleh dilewati** (default; aplikasi penuh tanpanya), lalu
+tutorial 5 halaman yang tiap barisnya bisa diklik **Buka** untuk melihat
+dashboard aslinya. Ulangi kapan pun via `lifeos setup`.
+
 ### 0b. Tempel prompt ini ke AI (opencode / Claude / dst.)
 
 ```
