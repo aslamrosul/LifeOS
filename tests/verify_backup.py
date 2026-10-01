@@ -66,8 +66,10 @@ def daemon_hidup() -> bool:
 r = run("--version")
 out = r.stdout + r.stderr
 check("--version exit 0", r.returncode == 0, f"exit {r.returncode}")
+from core.config import APP_VERSION
+
 check("--version mencetak versi APP_VERSION",
-      "1.0.0" in out, out.strip()[:80])
+      APP_VERSION in out, out.strip()[:80])
 r = run("--help")
 out = r.stdout + r.stderr
 check("perintah backup terdaftar", "backup" in out, out[:200])
