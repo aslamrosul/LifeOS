@@ -1,0 +1,14 @@
+[Desktop Entry]
+# LifeOS.desktop — KLIK DUA KALI di Linux untuk menjalankan LifeOS.
+# Di Files/Nautilus: klik kanan > "Allow Launching" sekali, sesudahnya
+# double-click langsung membuka dashboard di browser.
+# `install/install.sh --apply` juga memasang versi path-absolut berkas ini
+# ke ~/.local/share/applications (muncul di menu aplikasi).
+Type=Application
+Name=LifeOS
+Comment=Sistem operasi pribadi: dashboard, pengingat, Telegram, vault Obsidian
+Exec=sh -c 'p="%k"; p="${p#file://}"; cd "$(dirname "$p")/.." && exec python3 lifeos.py serve --open'
+Terminal=true
+Categories=Utility;
+Keywords=lifeos;dashboard;ai;agent;obsidian;
+StartupNotify=false

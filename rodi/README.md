@@ -57,6 +57,8 @@ Atau klik 2x `rodi\drawer.vbs` (tanpa jendela console).
 Isi laci: daftar shift (jam mulai/berhenti/maks + centang aktif +
 tombol Simpan), tombol Terapkan/Status/Jeda/Lanjut, tambah shift baru,
 kotak catatan bertanggal (tersimpan di `rodi/catatan.md`), dan kotak log.
+Baris "sekali": jalan satu kali dalam jendela jam tanpa masuk scheduler
+(`jam.ps1 -Aksi sekali -Jam "10:00" -BerhentiJam 12`).
 
 ## Berhenti darurat
 

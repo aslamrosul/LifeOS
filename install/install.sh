@@ -216,6 +216,32 @@ EOF
     esac
 fi
 
+# ------------------------------------------------- Menu aplikasi (Linux) ----
+# Ikon/menu "LifeOS" yang bisa diklik dua kali (jalur absolut, bukan %k).
+if [ "$OS" != "Darwin" ] && [ "$WANT_PATH" -eq 1 ]; then
+    APP_DIR="$HOME/.local/share/applications"
+    APP_FILE="$APP_DIR/LifeOS.desktop"
+    if [ "$APPLY" -eq 0 ]; then
+        skip "akan menulis $APP_FILE (menu aplikasi Linux)"
+    else
+        mkdir -p "$APP_DIR" || warn "gagal membuat $APP_DIR"
+        cat > "$APP_FILE" <<EOF
+[Desktop Entry]
+Type=Application
+Name=LifeOS
+Comment=Sistem operasi pribadi: dashboard, pengingat, Telegram, vault Obsidian
+Exec="$PY" "$LIFEOS_PY" serve --open
+Path="$ROOT"
+Terminal=true
+Categories=Utility;
+Keywords=lifeos;dashboard;ai;agent;obsidian;
+StartupNotify=false
+EOF
+        chmod +x "$APP_FILE" 2>/dev/null || true
+        ok "menu aplikasi ditulis: $APP_FILE"
+    fi
+fi
+
 # ------------------------------------------------------------ Tasks (daemon) --
 if [ "$WANT_TASKS" -eq 1 ] || [ "$WANT_AUTO" -eq 1 ]; then
     say 'Daemon (dashboard + pengingat + Telegram)'

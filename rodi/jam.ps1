@@ -14,12 +14,13 @@
         powershell -ExecutionPolicy Bypass -File rodi\jam.ps1 -Aksi tambah -Nama Siang -Jam "12:00" -BatasJam 2 -BerhentiJam 14
         powershell -ExecutionPolicy Bypass -File rodi\jam.ps1 -Aksi hapus -Nama Siang
         powershell -ExecutionPolicy Bypass -File rodi\jam.ps1 -Aksi jalan
+        powershell -ExecutionPolicy Bypass -File rodi\jam.ps1 -Aksi sekali -Jam "10:00" -BerhentiJam 12
         powershell -ExecutionPolicy Bypass -File rodi\jam.ps1 -Aksi jeda
         powershell -ExecutionPolicy Bypass -File rodi\jam.ps1 -Aksi lanjut
         powershell -ExecutionPolicy Bypass -File rodi\jam.ps1 -Aksi copot -Apply
 #>
 param(
-    [string]$Aksi = "status",   # status|pasang|copot|tambah|hapus|jalan|jeda|lanjut
+    [string]$Aksi = "status",   # status|pasang|copot|tambah|hapus|jalan|sekali|jeda|lanjut
     [string]$Nama = "",
     [string]$Jam = "",
     [int]$BatasJam = 0,
@@ -199,6 +200,12 @@ function Remove-Shift() {
     Say "- shift '$Nama' dihapus dari config. Task scheduler-nya copot via '-Aksi copot -Apply' bila perlu."
 }
 
+function Launch-Rodi($stopHour, $maxIter) {
+    $args = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $RodiScript, "-MaxIter", "$maxIter")
+    if ([int]$stopHour -gt 0) { $args += @("-StopHour", "$([int]$stopHour)") }
+    & powershell @args
+}
+
 function Run-Now() {
     $shifts = Get-Shifts
     $now = Get-Date
@@ -212,9 +219,26 @@ function Run-Now() {
         Say "! -Paksa: pakai shift $($sh.nama)."
     }
     Say ("Jalan shift {0} (StopHour {1})..." -f $sh.nama, $sh.berhentiJam)
-    $args = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $RodiScript, "-MaxIter", "$MaxIter")
-    if ([int]$sh.berhentiJam -gt 0) { $args += @("-StopHour", "$([int]$sh.berhentiJam)") }
-    & powershell @args
+    Launch-Rodi $sh.berhentiJam $MaxIter
+}
+
+function Run-Sekali() {
+    # Jalan SATU KALI dalam jendela jam, tanpa menyentuh scheduler.
+    if ((Parse-Jam $Jam) -lt 0) { Say "Isi -Jam HH:MM (mis. 10:00)."; exit 2 }
+    if ($BerhentiJam -lt 0 -or $BerhentiJam -gt 23) { Say "Isi -BerhentiJam 0-23."; exit 2 }
+    $now = Get-Date
+    $nowMin = $now.Hour * 60 + $now.Minute
+    $mulai = Parse-Jam $Jam
+    $akhir = if ($BerhentiJam -eq 0) { 1440 } else { $BerhentiJam * 60 }
+    $stopTxt = if ($BerhentiJam -eq 0) { "00:00" } else { "{0:D2}:00" -f $BerhentiJam }
+    $diDalam = ($nowMin -ge $mulai -and $nowMin -lt $akhir)
+    if (-not $diDalam -and -not $Paksa) {
+        if ($nowMin -lt $mulai) { Say ("Belum masuk jendela (kurang {0} mnt). Pakai -Paksa untuk tetap jalan." -f ($mulai - $nowMin)) }
+        else { Say "Jendela sudah lewat. Pakai -Paksa untuk tetap jalan." }
+        exit 1
+    }
+    Say ("Sekali: jendela {0} s/d {1}, berhenti {2}..." -f $Jam, $stopTxt, $stopTxt)
+    Launch-Rodi $BerhentiJam $MaxIter
 }
 
 switch ($Aksi.ToLower()) {
@@ -224,7 +248,8 @@ switch ($Aksi.ToLower()) {
     "tambah" { Add-Shift }
     "hapus"  { Remove-Shift }
     "jalan"  { Run-Now }
+    "sekali" { Run-Sekali }
     "jeda"   { New-Item -ItemType File -Force $StopFile | Out-Null; Say "+ jeda: berkas STOP dibuat." }
     "lanjut" { Remove-Item $StopFile -Force -ErrorAction SilentlyContinue; Say "+ lanjut: berkas STOP dihapus." }
-    default  { Say "Aksi '$Aksi' tidak dikenal: status|pasang|copot|tambah|hapus|jalan|jeda|lanjut."; exit 2 }
+    default  { Say "Aksi '$Aksi' tidak dikenal: status|pasang|copot|tambah|hapus|jalan|sekali|jeda|lanjut."; exit 2 }
 }

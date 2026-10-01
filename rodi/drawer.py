@@ -113,13 +113,27 @@ def run_jam(*args, timeout=120):
         return 1, "gagal: %s" % exc
 
 
+def bootlog(msg):
+    """Catat startup drawer agar masalah 'tidak muncul' bisa didiagnosis."""
+    try:
+        RUNS_DIR = RODI_DIR / "runs"
+        RUNS_DIR.mkdir(exist_ok=True)
+        stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with open(RUNS_DIR / "drawer.log", "a", encoding="utf-8") as fh:
+            fh.write("[%s] %s\n" % (stamp, msg))
+    except Exception:
+        pass
+
+
 # --------------------------------------------------------------------------- #
 # Hotkey global Ctrl+Alt+R (ctypes saja, tanpa pip)
 # --------------------------------------------------------------------------- #
-def hotkey_loop(on_press):
+def hotkey_loop(on_press, on_fail=None):
     try:
         user32 = ctypes.windll.user32
         if not user32.RegisterHotKey(None, HOTKEY_ID, HOTKEY_MOD, HOTKEY_VK):
+            if on_fail:
+                on_fail()
             return
         try:
             from ctypes import wintypes
@@ -130,13 +144,14 @@ def hotkey_loop(on_press):
         finally:
             user32.UnregisterHotKey(None, HOTKEY_ID)
     except Exception:
-        return
+        if on_fail:
+            on_fail()
 
 
 # --------------------------------------------------------------------------- #
 # GUI laci
 # --------------------------------------------------------------------------- #
-def build_gui(start_visible):
+def build_gui(start_visible, ping=False):
     import tkinter as tk
     from tkinter import messagebox
 
@@ -145,14 +160,24 @@ def build_gui(start_visible):
     root.attributes("-topmost", True)
     W, H = 380, 640
     sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
-    root.geometry("%dx%d+%d+%d" % (W, min(H, sh - 80), sw - W - 10, 40))
+    # Kanan-bawah ala asisten LifeOS (40px dari kanan, 130px dari bawah).
+    gx = max(0, sw - W - 40)
+    gy = max(0, sh - min(H, sh - 80) - 130)
+    root.geometry("%dx%d+%d+%d" % (W, min(H, sh - 80), gx, gy))
     root.configure(bg="#1b1e24")
+    bootlog("start visible=%s ping=%s geo=%dx%d+%d+%d" % (start_visible, ping, W, H, gx, gy))
 
     BG, FG, ACC = "#1b1e24", "#e8eaf0", "#7aa2f7"
     state = {"visible": False, "rows": []}
 
     def style(w, **kw):
-        w.configure(bg=kw.pop("bg", BG), fg=kw.pop("fg", FG), **kw)
+        bg = kw.pop("bg", BG)
+        fg = kw.pop("fg", FG)
+        w.configure(bg=bg, **kw)
+        try:
+            w.configure(fg=fg)
+        except tk.TclError:
+            pass  # Frame & co. tak punya -fg
         return w
 
     def show():
@@ -167,10 +192,23 @@ def build_gui(start_visible):
     def toggle():
         root.after(0, show if not state["visible"] else hide)
 
-    # -- daftar shift ------------------------------------------------------ #
-    head = style(tk.Label(root, text="JADWAL RODI  (Ctrl+Alt+R buka/tutup)",
-                          font=("Segoe UI", 10, "bold"), fg=ACC))
-    head.pack(pady=(8, 2))
+    # -- kepala pixel ala LifeOS ------------------------------------------- #
+    pix = style(tk.Frame(root))
+    pix.pack(fill="x", padx=10, pady=(8, 0))
+    try:
+        img = tk.PhotoImage(file=str(RODI_DIR.parent / "desk" / "assets" / "cat.png"))
+        f = max(1, img.width() // 56)
+        if f > 1:
+            img = img.subsample(f, f)
+        state_img = {"img": img}  # tahan referensi agar tidak di-GC
+        style(tk.Label(pix, image=img)).pack(side="left", padx=(0, 6))
+    except Exception:
+        pass
+    head = style(tk.Label(pix, text="Laci Rodi",
+                          font=("Comic Sans MS", 12, "bold"), fg=ACC))
+    head.pack(side="left")
+    style(tk.Label(pix, text="Ctrl+Alt+R buka/tutup",
+                   font=("Segoe UI", 8))).pack(side="left", padx=(6, 0))
     info = style(tk.Label(root, text="", font=("Segoe UI", 8)))
     info.pack()
 
@@ -308,6 +346,38 @@ def build_gui(start_visible):
                               activebackground="#333a45", width=3))
     tombol2.pack(side="left")
 
+    # -- sekali jalan (tanpa terjadwal) -------------------------------------- #
+    sekf = style(tk.Frame(root))
+    sekf.pack(fill="x", padx=10, pady=2)
+    style(tk.Label(sekf, text="sekali:", font=("Segoe UI", 8))).pack(side="left")
+    e_dari = style(tk.Entry(sekf, width=6, font=("Consolas", 9),
+                            bg="#262b33", insertbackground=FG))
+    e_dari.insert(0, dt.datetime.now().strftime("%H:%M"))
+    e_dari.pack(side="left", padx=2)
+    style(tk.Label(sekf, text="s/d", font=("Segoe UI", 8))).pack(side="left")
+    e_sampai = style(tk.Entry(sekf, width=6, font=("Consolas", 9),
+                              bg="#262b33", insertbackground=FG))
+    e_sampai.insert(0, "08:00")
+    e_sampai.pack(side="left", padx=2)
+
+    def sekali():
+        sampai = e_sampai.get().strip()
+        try:
+            hh, mm = sampai.split(":")
+            bh, bm = int(hh), int(mm)
+        except ValueError:
+            messagebox.showerror("Jam salah", "Sampai harus HH:MM.")
+            return
+        if not (0 <= bh <= 23 and bm == 0):
+            messagebox.showerror("Jam salah",
+                                 "Sampai harus pas jam (MM=00).")
+            return
+        async_run("-Aksi", "sekali", "-Jam", e_dari.get().strip(),
+                  "-BerhentiJam", str(bh))
+
+    style(tk.Button(sekf, text="Jalan", command=sekali, bg="#262b33",
+                    activebackground="#333a45")).pack(side="left", padx=2)
+
     # -- catatan ----------------------------------------------------------- #
     style(tk.Label(root, text="CATATAN (tersimpan bertanggal)",
                    font=("Segoe UI", 9, "bold"), fg=ACC)).pack(pady=(6, 0))
@@ -354,11 +424,19 @@ def build_gui(start_visible):
     style(tk.Button(bot, text="Keluar", command=root.destroy, bg="#262b33",
                     activebackground="#333a45", fg="#f7768e")).pack(side="right")
 
+    def hotkey_gagal():
+        bootlog("GAGAL daftar Ctrl+Alt+R (dipakai program lain?)")
+
     root.protocol("WM_DELETE_WINDOW", hide)
     refresh()
     muat_catatan()
-    threading.Thread(target=hotkey_loop, args=(toggle,), daemon=True).start()
-    if not start_visible:
+    threading.Thread(target=hotkey_loop, args=(toggle, hotkey_gagal),
+                     daemon=True).start()
+    bootlog("hotkey thread jalan")
+    if ping:
+        print("PING-OK geo=%s" % root.geometry())
+        root.after(2500, root.destroy)
+    elif not start_visible:
         hide()
     root.mainloop()
 
@@ -380,4 +458,4 @@ if __name__ == "__main__":
     if "--selftest" in sys.argv:
         selftest()
     else:
-        build_gui("--show" in sys.argv)
+        build_gui("--show" in sys.argv, "--ping" in sys.argv)

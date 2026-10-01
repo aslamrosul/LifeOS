@@ -24,7 +24,7 @@ __all__ = ["Config", "config", "WIB", "utc_now", "wib_now"]
 WIB = 7 * 3600
 
 APP_NAME = "LifeOS"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.1"
 
 ROOT = Path(__file__).resolve().parent.parent
 

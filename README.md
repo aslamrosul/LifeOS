@@ -87,6 +87,30 @@ dan [`desk/uikit.py::screen_size`](desk/uikit.py) — tidak ada lagi pemanggilan
 
 ## Mulai cepat
 
+### 0. Klik dua kali (paling gampang, tanpa perintah)
+
+| Kamu pakai | Klik 2× | Yang terjadi |
+|---|---|---|
+| Windows | `lifeos.exe` | dashboard terbuka di browser (port 8130, atau berikutnya bila sibuk) |
+| macOS | `LifeOS.command` di dalam tarball | Terminal terbuka → dashboard terbuka di browser |
+| Linux | `LifeOS.desktop` di dalam tarball | dashboard terbuka di browser |
+
+Catatan sekali saja: macOS dari unduhan internet kadang ditolak Gatekeeper —
+klik kanan > Open, atau `xattr -d com.apple.quarantine LifeOS.command`.
+Linux (Nautilus): klik kanan > "Allow Launching" sekali.
+
+### 0b. Tempel prompt ini ke AI (opencode / Claude / dst.)
+
+```
+Pasang LifeOS dari https://github.com/aslamrosul/LifeOS di laptop ini (Windows/Linux/macOS).
+Langkah: clone (atau pakai folder bila sudah ada), jalankan pemasang resmi
+(Windows: install/install.ps1 -Apply; Linux/macOS: sh install/install.sh --apply),
+lalu verifikasi berurutan: lifeos --version, lifeos doctor (semua OK),
+lifeos scan, dan lifeos serve --no-scan + cek HTTP 200 ke http://127.0.0.1:8130/.
+Laporkan tiap langkah; jangan lanjut bila ada yang gagal. Jangan menyentuh
+secrets.json dan jangan commit apa pun.
+```
+
 ### A. Windows — tanpa Python (EXE)
 
 1. Unduh `lifeos.exe` dari halaman [Releases](https://github.com/aslamrosul/LifeOS/releases/latest).

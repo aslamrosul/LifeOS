@@ -544,7 +544,14 @@ class LifeOSServer(ThreadingHTTPServer):
     LifeOS hanya loopback-only, jadi nama server untuk log tidak butuh FQDN.
     Override ini mengikat socket seperti biasa lalu mengisi ``server_name``
     tanpa DNS.
+
+    ``allow_reuse_address = False``: di Windows, SO_REUSEADDR mengizinkan dua
+    proses mengikat port yang sama (request nyasar acak). Lebih baik gagal
+    dan jatuh ke port berikutnya (lihat ``serve()``) supaya tiap instance
+    punya port sendiri yang jelas.
     """
+
+    allow_reuse_address = False
 
     def server_bind(self) -> None:
         import socketserver
@@ -680,11 +687,24 @@ class LifeOSHandler(BaseHTTPRequestHandler):
 
 
 def serve(host: str = "", port: int = 0, open_browser: bool = False) -> LifeOSServer:
-    """Start the dashboard. Returns the running server object."""
-    host = host or str(config.get("server.host", "127.0.0.1"))
-    port = port or int(config.get("server.port", 8130))
+    """Start the dashboard. Returns the running server object.
 
-    httpd = LifeOSServer((host, port), LifeOSHandler)
+    Kalau port pilihan sudah dipakai (mis. daemon sudah jalan / EXE
+    diklik dua kali), coba 9 port berikutnya supaya "klik = jalan".
+    """
+    host = host or str(config.get("server.host", "127.0.0.1"))
+    wanted = port or int(config.get("server.port", 8130))
+
+    httpd: LifeOSServer | None = None
+    last_exc: Exception | None = None
+    for attempt in range(10):
+        try:
+            httpd = LifeOSServer((host, wanted + attempt), LifeOSHandler)
+            break
+        except OSError as exc:
+            last_exc = exc
+    if httpd is None:
+        raise last_exc or OSError(f"port {wanted} sibuk")
     httpd.daemon_threads = True
     thread = threading.Thread(target=httpd.serve_forever, name="lifeos-http", daemon=True)
     thread.start()

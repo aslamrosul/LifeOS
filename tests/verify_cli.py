@@ -127,5 +127,44 @@ p = subprocess.run(
 ck("core.compat bisa dipakai di platform ini",
    p.returncode == 0, ((p.stdout or "") + (p.stderr or ""))[-300:])
 
+# ---- 8. aset vault (paste / drag-drop / Telegram / asisten) ------------------
+p = subprocess.run(
+    [PY, "-c",
+     "from core.vault import get_vault; "
+     "v = get_vault(); "
+     "p = v.save_asset(bytes(100), 'uji-aset.png'); "
+     "assert p.is_file() and p.parent.name == '90_Assets', p; "
+     "print('asset ok', p.name)"],
+    cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8",
+    errors="replace", env=ENV, timeout=120)
+ck("save_asset menyimpan PNG ke 90_Assets",
+   p.returncode == 0, ((p.stdout or "") + (p.stderr or ""))[-300:])
+
+prog = "\n".join([
+    "from core.vault import get_vault",
+    "v = get_vault()",
+    "outs = []",
+    "try:",
+    "    v.save_asset(bytes(10), 'jahat.exe')",
+    "    outs.append('lolos-exe')",
+    "except ValueError:",
+    "    outs.append('tolak-exe')",
+    "try:",
+    "    v.ASSET_MAX_BYTES = 5",
+    "    v.save_asset(bytes(10), 'g.png')",
+    "    outs.append('lolos-besar')",
+    "except ValueError:",
+    "    outs.append('tolak-besar')",
+    "print(' '.join(outs))",
+])
+p = subprocess.run(
+    [PY, "-c", prog],
+    cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8",
+    errors="replace", env=ENV, timeout=120)
+ck("save_asset menolak .exe dan data raksasa",
+   p.returncode == 0 and "tolak-exe" in (p.stdout or "")
+   and "tolak-besar" in (p.stdout or ""),
+   ((p.stdout or "") + (p.stderr or ""))[-300:])
+
 print(f"\n{PASS} PASS / {FAIL} FAIL (total {PASS + FAIL})")
 sys.exit(1 if FAIL else 0)

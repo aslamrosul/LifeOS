@@ -4,6 +4,26 @@ Perubahan penting LifeOS. Format mengikuti
 [Keep a Changelog](https://keepachangelog.com/id/1.1.0/); nomor versi sama
 dengan `APP_VERSION` di `core/config.py`.
 
+## [1.1.1] - 2026-10-01
+
+### Ditambahkan
+
+- **File apa pun masuk vault**: Telegram terima dokumen (PDF/teks/audio/
+  arsip, seleksi via allowlist `save_asset`); semua lampiran asisten desktop
+  disalin ke `90_Assets` (gambar `![[..]]`, lainnya `[[..]]` + cuplikan teks).
+- **Klik dua kali = jalan**: tanpa argumen, `lifeos(.exe)` langsung
+  `serve --open`; `serve()` jatuh ke port bebas berikutnya bila sibuk +
+  `allow_reuse_address = False` (satu instance satu port, jelas).
+- **Launcher macOS/Linux**: `install/LifeOS.command` (klik 2× di Mac) +
+  `install/LifeOS.desktop` (klik 2× di Linux; `install.sh --apply` pasang
+  versi path-absolut ke menu aplikasi).
+- **`.gitattributes`**: skrip POSIX selalu LF (shebang selamat) + bit
+  eksekutif untuk `install.sh`, `build-dist.sh`, `LifeOS.command`.
+- **README**: tabel klik-2× + prompt tempel-ke-AI untuk pasang via AI.
+- **Landing**: reveal-on-scroll (IntersectionObserver), hover/fisik tombol,
+  hero pas viewport, salinan dipangkas (sesuai skill design-taste-frontend).
+- **Tes**: `verify_cli` +2 pemeriksaan `save_asset` (simpan & tolak).
+
 ## [1.1.0] - 2026-10-01
 
 ### Ditambahkan

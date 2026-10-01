@@ -36,9 +36,8 @@
     <div class="hero-text">
       <p class="kicker">★ SISTEM OPERASI PRIBADI ★</p>
       <h1>Satu atap untuk <span class="hl">semua agent AI</span> di laptopmu.</h1>
-      <p class="sub">LifeOS menyatukan opencode, Claude, Codex, Cline, dan 20+ agent lainnya —
-        plus pengingat bahasa Indonesia, logbook magang, insight, dan vault Obsidian.
-        Inti CLI <b>nol dependensi</b>, ~25&nbsp;MB RAM.</p>
+      <p class="sub">Semua agent AI-mu — opencode, Claude, Codex, 20+ lainnya —
+        plus pengingat, logbook, dan vault Obsidian dalam satu atap.</p>
       <div class="cta">
         <a class="btn primary" href="https://github.com/aslamrosul/LifeOS/releases/latest">⬇ Unduh gratis</a>
         <a class="btn" href="#pasang">Cara pasang</a>
@@ -48,7 +47,7 @@
   </section>
 
   <!-- ================= STATS ================= -->
-  <section class="stats">
+  <section class="stats reveal">
     <div class="stat"><b>24</b><span>agent AI terdeteksi</span></div>
     <div class="stat"><b>0</b><span>dependensi inti</span></div>
     <div class="stat"><b>~25MB</b><span>RAM saat jalan</span></div>
@@ -56,7 +55,7 @@
   </section>
 
   <!-- ================= FITUR ================= -->
-  <section id="fitur" class="block">
+  <section id="fitur" class="block reveal">
     <h2>▶ Fitur</h2>
     <div class="grid">
       <div class="card"><h3>🤖 24 Agent, satu index</h3><p>Deteksi filesystem tanpa efek samping. Riwayat sesi SQLite, JSONL, dan file — semua terbaca dalam milidetik.</p></div>
@@ -69,7 +68,7 @@
   </section>
 
   <!-- ================= UNDUH ================= -->
-  <section id="unduh" class="block">
+  <section id="unduh" class="block reveal">
     <h2>▶ Unduh</h2>
     <div class="grid">
       <div class="card os">
@@ -92,7 +91,7 @@
   </section>
 
   <!-- ================= PASANG ================= -->
-  <section id="pasang" class="block">
+  <section id="pasang" class="block reveal">
     <h2>▶ Pasang dalam 2 menit</h2>
     <div class="grid">
       <div class="card">
@@ -117,7 +116,7 @@ lifeos serve --open</code></pre>
   </section>
 
   <!-- ================= FAQ ================= -->
-  <section id="faq" class="block">
+  <section id="faq" class="block reveal">
     <h2>▶ FAQ</h2>
     <dl class="faq">
       <dt>Apakah gratis?</dt>
@@ -135,5 +134,20 @@ lifeos serve --open</code></pre>
 <footer>
   <p>LifeOS · dibuat dengan 🐱 dan Python stdlib · <a href="https://github.com/aslamrosul/LifeOS">GitHub</a> · <a href="https://github.com/aslamrosul/LifeOS/releases/latest">Rilis</a></p>
 </footer>
+<script>
+(function () {
+  var els = document.querySelectorAll('.reveal');
+  if (!('IntersectionObserver' in window)) {
+    els.forEach(function (el) { el.classList.add('in'); });
+    return;
+  }
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (en) {
+      if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); }
+    });
+  }, { threshold: 0.12 });
+  els.forEach(function (el) { io.observe(el); });
+})();
+</script>
 </body>
 </html>

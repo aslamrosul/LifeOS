@@ -434,11 +434,13 @@ class TelegramBot:
             biggest = max(photos, key=lambda p: int(p.get("file_size", 0) or 0))
             file_id = str(biggest.get("file_id", ""))
             hint = "foto.jpg"
-        elif doc and str(doc.get("mime_type", "")).startswith("image/"):
+        elif doc and str(doc.get("file_id", "")):
+            # Dokumen apa pun (PDF, teks, audio, gambar, arsip): seleksi
+            # ekstensi diserahkan ke vault.save_asset (allowlist).
             file_id = str(doc.get("file_id", ""))
-            hint = str(doc.get("file_name", "")) or "dokumen.jpg"
+            hint = str(doc.get("file_name", "")) or "dokumen.bin"
         else:
-            return "Hanya gambar yang bisa disimpan (PDF/teks lewat /note)."
+            return "Kirim foto atau dokumen (PDF/teks/gambar/audio)."
         if not file_id:
             return "Berkas tanpa file_id — coba kirim ulang."
         name, data = self.download_file(file_id)
@@ -448,21 +450,25 @@ class TelegramBot:
         try:
             saved = get_vault().save_asset(data, name)
         except ValueError as exc:
-            return f"Gagal menyimpan gambar: {exc}"
-        body = f"{caption}\n\n![[{saved.name}]]".strip()
+            return f"Gagal menyimpan berkas: {exc}"
+        is_image = saved.suffix.lower() in {
+            ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
+        link = f"![[{saved.name}]]" if is_image else f"[[{saved.name}]]"
+        body = f"{caption}\n\n{link}".strip()
         result = insights.capture(body, title=caption[:60] or saved.stem,
                                   source="telegram", project="umum")
         try:
             get_db().add_activity(
-                "chat", f"📷 {saved.name}",
+                "chat", f"📎 {saved.name}",
                 source="telegram",
-                detail=f"Q: [gambar] {caption}\nA: tersimpan {result['name']}",
+                detail=f"Q: [berkas] {caption}\nA: tersimpan {result['name']}",
                 project="umum",
             )
         except Exception:
             pass
         kb = len(data) / 1024
-        return (f"📷 Gambar tersimpan ke Obsidian\n\n`{saved.name}` "
+        kind = "Gambar" if is_image else "Berkas"
+        return (f"📎 {kind} tersimpan ke Obsidian\n\n`{saved.name}` "
                 f"({kb:.0f} KB)\n`{result['name']}`")
 
     def _send_logbook_pdf(self) -> None:

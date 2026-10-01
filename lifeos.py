@@ -1138,8 +1138,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if not getattr(args, "command", None):
-        parser.print_help()
-        return 0
+        # Klik dua kali (EXE / .command / .desktop) tanpa argumen = langsung
+        # jalankan dashboard di browser. --help/--version tetap ditangani
+        # argparse sebelum sampai sini.
+        import argparse as _argparse
+
+        serve_args = _argparse.Namespace(host=None, port=None, open=True,
+                                         no_scan=False, json=False)
+        return int(cmd_serve(serve_args) or 0)
     try:
         return int(args.func(args) or 0)
     except KeyboardInterrupt:

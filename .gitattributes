@@ -1,0 +1,4 @@
+# Skrip POSIX harus LF walau di-commit dari Windows — CRLF merusak shebang.
+install/*.sh text eol=lf
+install/*.command text eol=lf
+desk/*.sh text eol=lf

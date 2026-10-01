@@ -2336,25 +2336,32 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
         payload = text
         attach = getattr(self, "_ap_attach", None)
         if attach:
-            # isi file teks ikut dikirim ke brain; bubble tetap ringkas
+            # Semua lampiran disalin ke 90_Assets (tersimpan di Obsidian):
+            # gambar -> embed ![[..]], lainnya -> tautan [[..]] (+ cuplikan
+            # teks bila terbaca). Bubble chat tetap ringkas.
             name = Path(attach).name
             saved_asset = None
-            if Path(attach).suffix.lower() in {
-                    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}:
-                try:
-                    from core.vault import get_vault
+            try:
+                from core.vault import get_vault
 
-                    saved_asset = get_vault().save_asset(
-                        Path(attach).read_bytes(), name).name
-                except Exception:
-                    saved_asset = None
+                saved_asset = get_vault().save_asset(
+                    Path(attach).read_bytes(), name).name
+            except Exception:
+                saved_asset = None
             if saved_asset:
-                payload = text + "\n\n![[" + saved_asset + "]]"
+                if Path(attach).suffix.lower() in {
+                        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}:
+                    payload = text + "\n\n![[" + saved_asset + "]]"
+                else:
+                    snip = _file_snippet(Path(attach))
+                    payload = text + "\n\n[[" + saved_asset + "]]"
+                    if snip:
+                        payload += ("\n\n[LAMPIRAN-TEKS: " + name
+                                    + "]\n" + snip)
             else:
                 snip = _file_snippet(Path(attach))
-            payload = (f"{text}\n\n[LAMPIRAN: {name}]\n"
-                       f"{snip or ('(file tidak terbaca sebagai teks: '
-                                  f'{attach})')}")
+                payload = (text + "\n\n[LAMPIRAN: " + name + "]\n"
+                           + (snip or "(file tidak tersimpan ke vault)"))
             self._ap_clear_attach()
             text = f"{text}\n📎 {name}"
         self._msgs.append((text, True))
