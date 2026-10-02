@@ -424,6 +424,30 @@ panels.activity = async () => {
   }
 };
 
+panels.riwayat = async () => {
+  const d = await api('/api/days');
+  const list = $('#days-list');
+  $('#c-days').textContent = (d.days || []).length || '\u2013';
+  list.innerHTML = (d.days || []).map((x) =>
+    `<button class="days-item" data-date="${esc(x.date)}">${esc(x.date)}
+       <span class="faint small">${Math.max(1, Math.round(x.size / 1024))} KB</span></button>`
+  ).join('') || '<div class="empty">Belum ada catatan harian.</div>';
+  $$('.days-item').forEach((b) => b.addEventListener('click', () => loadDay(b.dataset.date)));
+  if (d.today) {
+    const t = $('#days-today');
+    if (t) t.textContent = 'Hari ini: ' + d.today;
+  }
+  await loadDay((d.days || [])[0]?.date);
+};
+
+async function loadDay(date) {
+  if (!date) return;
+  const r = await api('/api/days?date=' + encodeURIComponent(date));
+  $('#days-title').textContent = date + (r.exists ? '' : ' (belum ada)');
+  $('#days-body').textContent = r.exists ? r.body : 'Belum ada catatan untuk tanggal ini.';
+  $$('.days-item').forEach((b) => b.classList.toggle('active', b.dataset.date === date));
+}
+
 panels.capture = async () => {
   const s = await api('/api/status');
   $('#vault-path').textContent = s.vault.root;

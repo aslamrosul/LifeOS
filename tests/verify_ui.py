@@ -158,9 +158,10 @@ try:
     print("step: pindah ke aplikasi", flush=True)
     app.set_skin("aplikasi")
     pump(app, 10)
-    check("aplikasi: 5 menu sidebar ada & ter-binding",
-          set(app._ap_nav) == {"chat", "today", "memories", "tasks",
-                               "settings"}, sorted(app._ap_nav))
+    # menu Riwayat (catatan harian per tanggal) ditambahkan 2026-10-02
+    check("aplikasi: menu sidebar ada & ter-binding",
+          set(app._ap_nav) == {"chat", "today", "riwayat", "memories",
+                               "tasks", "settings"}, sorted(app._ap_nav))
 
     def click_nav(key):
         nc = app._ap_nav[key]

@@ -283,7 +283,7 @@ def run_terminal() -> int:
             if dl in ("y", "ya", "yes"):
                 open_obsidian_download()
     else:
-        print(f"  Obsidian dilewati — LifeOS pakai folder internal:")
+        print("  Obsidian dilewati — LifeOS pakai folder internal:")
         print(f"  {st['internal_vault']} (dibuatkan otomatis).")
     print()
     print("  Telegram? (opsional — aplikasi penuh tanpanya)")

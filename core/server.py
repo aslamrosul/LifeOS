@@ -266,6 +266,31 @@ def _search(req: ApiRequest) -> dict:
     return {"term": term, "results": req.vault.search(term, req.q_int("limit", 40))}
 
 
+@route("GET", "/api/days")
+def _days(req: ApiRequest) -> dict:
+    """Daftar tanggal daily note + isi satu tanggal (riwayat harian)."""
+    from core.vault import wib
+
+    folder = req.vault.folder("daily")
+    files = sorted(folder.glob("*.md"), reverse=True)
+    days = [{"date": f.stem, "path": str(f.relative_to(req.vault.root)),
+             "size": f.stat().st_size} for f in files]
+    want = str(req.q("date", "")).strip()
+    body = ""
+    if want:
+        # hanya nama tanggal YYYY-MM-DD — path traversal tak mungkin
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", want):
+            return {"error": "format tanggal harus YYYY-MM-DD", "_http": 400}
+        target = folder / f"{want}.md"
+        if target.is_file():
+            body = req.vault.read_raw(target)
+        else:
+            return {"days": days, "date": want, "body": "",
+                    "exists": False, "today": wib().date().isoformat()}
+    return {"days": days, "date": want, "body": body,
+            "exists": bool(body), "today": wib().date().isoformat()}
+
+
 @route("GET", "/api/insights")
 def _insights(req: ApiRequest) -> dict:
     from modules.insights import counts_by_tag, list_insights, platform_split, streak

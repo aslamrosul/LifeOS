@@ -141,6 +141,7 @@ AP_DIM = "#6E6E85"                       # placeholder input
 AP_NAV_META = {
     "chat": ("💬", "Chat"),
     "today": ("📅", "Today"),
+    "riwayat": ("🗂", "Riwayat"),
     "memories": ("📖", "Memories"),
     "tasks": ("✅", "Tasks"),
     "settings": ("⚙️", "Settings"),
@@ -148,6 +149,7 @@ AP_NAV_META = {
 AP_PAGE_SUB = {
     "chat": "Tanya apa saja, rencanakan, cari informasi, atau sekadar ngobrol!",
     "today": "Catatan harian & jadwalmu hari ini.",
+    "riwayat": "Catatan harian per tanggal — klik untuk membaca.",
     "memories": "Insight dan memori yang tersimpan di Obsidian.",
     "tasks": "Tugas dan pengingat dari LifeOS.",
     "settings": "Pengaturan asisten, skin, dan ukuran overlay.",

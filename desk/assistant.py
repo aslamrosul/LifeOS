@@ -1073,6 +1073,7 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
         self._ap_nav_size = (nav_w, nav_h)
         for icon, label, key in (
             ("💬", "Chat", "chat"), ("📅", "Today", "today"),
+            ("🗂", "Riwayat", "riwayat"),
             ("📖", "Memories", "memories"), ("✅", "Tasks", "tasks"),
             ("⚙️", "Settings", "settings"),
         ):
@@ -1334,6 +1335,8 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
         self._ap_pages[key] = fr
         if key == "today":
             self._ap_fill_today(fr)
+        elif key == "riwayat":
+            self._ap_fill_riwayat(fr)
         elif key == "memories":
             self._ap_fill_memories(fr)
         elif key == "tasks":
@@ -1394,6 +1397,82 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
             lines.append(f"(gagal membaca tugas: {exc})")
         self._ap_text_page(fr, "📅  Today — " + time.strftime("%d %b %Y"),
                            "\n".join(lines))
+
+    def _ap_fill_riwayat(self, fr: tk.Frame) -> None:
+        """Halaman Riwayat: daily note per tanggal + tombol buka.
+
+        Setiap tanggal ada daftar di folder 10_Daily. Klik baris = isi
+        catatan hari itu di bawah; klik "Catat" = bikin hari ini.
+        """
+        S = SCALE
+        tk.Label(fr, text="🗂  Riwayat catatan harian", bg=AP_CHAT, fg=ACCENT,
+                 anchor="w", font=("Segoe UI", int(12 * S), "bold")).pack(
+            fill=tk.X, padx=int(18 * S), pady=(int(14 * S), int(4 * S)))
+        tk.Label(fr, text="Klik tanggal untuk membaca. Ini sumber yang sama "
+                 "dipakai otak chat & Telegram.",
+                 bg=AP_CHAT, fg=AP_TIME, anchor="w",
+                 font=("Segoe UI", int(8 * S))).pack(
+            fill=tk.X, padx=int(18 * S), pady=(0, int(8 * S)))
+
+        try:
+            from core.config import config
+            folder = (config.vault /
+                      str(config.get("vault_layout.daily", "10_Daily")))
+            days = sorted(folder.glob("*.md"), reverse=True)
+        except Exception as exc:
+            self._ap_text_page(fr, "🗂  Riwayat", f"(gagal: {exc})")
+            return
+        if not days:
+            self._ap_text_page(fr, "🗂  Riwayat",
+                               "(belum ada daily note. Chat lewat asisten "
+                               "atau Telegram untuk memulai.)")
+            return
+
+        head = tk.Frame(fr, bg=AP_CHAT)
+        head.pack(fill=tk.X, padx=int(18 * S))
+        list_fr = tk.Frame(head, bg=AP_CHAT)
+        list_fr.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        sb = tk.Scrollbar(head, orient=tk.VERTICAL)
+        sb.pack(side=tk.RIGHT, fill=tk.Y)
+        body = tk.Text(list_fr, bg=AP_PILL, fg=AP_TXT, relief=tk.FLAT, bd=0,
+                       wrap=tk.WORD, font=("Consolas", int(9 * S)),
+                       padx=int(12 * S), pady=int(10 * S),
+                       selectbackground="#3A3A52", highlightthickness=0,
+                       height=12)
+        body.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        sb.config(command=body.yview)
+        body.config(yscrollcommand=sb.set)
+        body.bind("<MouseWheel>",
+                  lambda e: (body.yview_scroll(-1 * (e.delta // 120), "units"),
+                             "break")[1])
+
+        def show(p: Path) -> None:
+            # WAJIB state=NORMAL dulu: Text yang dis-disable menolak
+            # delete/insert secara diam-diam, jadi panel tampil kosong.
+            body.configure(state=tk.NORMAL)
+            body.delete("1.0", tk.END)
+            try:
+                body.insert("1.0", f"── {p.stem} ──\n\n"
+                            + p.read_text(encoding="utf-8",
+                                          errors="replace"))
+            except OSError as exc:
+                body.insert("1.0", f"(gagal baca: {exc})")
+            body.configure(state=tk.DISABLED)
+
+        for day in days[:90]:
+            row = tk.Frame(list_fr, bg=AP_PILL)
+            row.pack(fill=tk.X)
+            tk.Button(row, text=day.stem, relief=tk.FLAT, bd=0,
+                      bg=AP_PILL, fg=ACCENT, anchor="w",
+                      font=("Consolas", int(9 * S), "bold"),
+                      command=lambda p=day: show(p)).pack(
+                side=tk.LEFT, fill=tk.X, expand=True)
+            tk.Button(row, text="Catat", relief=tk.FLAT, bd=0, bg=AP_PILL,
+                      fg=AP_TIME, font=("Segoe UI", int(8 * S)),
+                      command=lambda p=day: show(p)).pack(side=tk.RIGHT)
+        body.configure(state=tk.DISABLED)
+        if days:
+            show(days[0])
 
     def _ap_fill_memories(self, fr: tk.Frame) -> None:
         try:
@@ -1996,7 +2075,8 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
             return None
 
     # ---------------- bubble skin aplikasi ---------------------------- #
-    def _say_app(self, text: str, me: bool, placeholder: bool = False):
+    def _say_app(self, text: str, me: bool, placeholder: bool = False,
+                  stamp: str = ""):
         S = SCALE
         fw = self.canvas.winfo_width()
         if fw < 60:
@@ -2020,7 +2100,7 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
         c.create_text(pad_x, pad_y // 2, text="\n".join(lines), font=font,
                       fill=AP_TXT, width=bw - 2 * pad_x, anchor="nw",
                       justify=tk.LEFT)
-        stamp = time.strftime("%H:%M")
+        stamp = stamp or time.strftime("%H:%M")
         c.create_text(bw - int(10 * S), bh - int(6 * S), text=stamp,
                       anchor="se", font=("Segoe UI", int(7 * S)),
                       fill="#B9B9CB" if me else AP_TIME)
@@ -2089,7 +2169,8 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
         w = self.winfo_width()
         return w if w > 60 else self._cur_w
 
-    def say(self, text: str, me: bool, placeholder: bool = False) -> object:
+    def say(self, text: str, me: bool, placeholder: bool = False,
+            stamp: str = "") -> object:
         if self.skin == "kucing":
             if placeholder:
                 self._k_pending = True
@@ -2101,7 +2182,7 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
             return _KItem(lambda: None)
 
         if self.skin == "aplikasi":
-            return self._say_app(text, me, placeholder)
+            return self._say_app(text, me, placeholder, stamp)
 
         # skin komik
         fw = self.canvas.winfo_width()
@@ -2379,10 +2460,14 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
             from core.db import get_db
 
             rows = get_db().query(
-                "SELECT title, detail FROM activity "
+                "SELECT id, detail FROM activity "
                 "WHERE kind='chat' ORDER BY ts DESC LIMIT ?", (limit,))
         except Exception:
             return
+        # id terbesar = posisi terakhir; live-sync lanjut dari sini supaya
+        # pesan yang sudah dimuat tidak muncul dua kali.
+        self._last_chat_id = max(
+            [int(r.get("id") or 0) for r in rows] or [0])
         for row in reversed(rows):
             detail = row.get("detail") or ""
             q, _, a = detail.partition("\nA: ")
@@ -2393,13 +2478,13 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
             if q:
                 self._msgs.append((q, True))
                 try:
-                    self.say(q, me=True)
+                    self.say(q, me=True, stamp="Telegram")
                 except Exception:
                     pass
             if a:
                 self._msgs.append((a, False))
                 try:
-                    self.say(a, me=False)
+                    self.say(a, me=False, stamp="Telegram")
                 except Exception:
                     pass
 
@@ -2409,6 +2494,44 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
         except Exception as exc:
             answer = f"Ganggu sesaat ({exc}). Coba lagi ya."
         self._q.put(answer)
+
+    def _sync_cross_surface(self) -> None:
+        """Tampilkan obrolan baru dari Telegram/dashboard saat ini jalan.
+
+        Desktop sudah jadi sinkron saat start; ini menutup sisanya: pesan
+        yang masuk lewat Telegram atau dashboard SELAGI aplikasi terbuka
+        ikut muncul di feed, jadi tidak perlu restart.
+        """
+        last = getattr(self, "_last_chat_id", 0)
+        if not last:
+            last = 0
+        try:
+            from core.db import get_db
+
+            rows = get_db().query(
+                "SELECT id, detail FROM activity WHERE kind='chat' "
+                "AND id > ? AND source != 'desktop' "
+                "ORDER BY id ASC LIMIT 20", (last,))
+        except Exception:
+            return
+        for row in rows:
+            self._last_chat_id = int(row.get("id") or 0)
+            detail = row.get("detail") or ""
+            q, _, a = detail.partition("\nA: ")
+            q = q[3:].strip() if q.startswith("Q: ") else ""
+            a = a.strip()
+            if q:
+                self._msgs.append((q, True))
+                try:
+                    self.say(q, me=True, stamp="Telegram")
+                except Exception:
+                    pass
+            if a:
+                self._msgs.append((a, False))
+                try:
+                    self.say(a, me=False, stamp="Telegram")
+                except Exception:
+                    pass
 
     def _pump(self) -> None:
         try:
@@ -2443,6 +2566,12 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
         # overlay kucing: pastikan tetap paling atas (aplikasi lain bisa
         # mencuri WS_EX_TOPMOST) — dicek tiap ~3 detik saja, murah
         self._tm_tick = getattr(self, "_tm_tick", 0) + 1
+        # sinkron live: cek obrolan dari permukaan lain tiap ~3 detik
+        if not self._dead and self._tm_tick % 30 == 0:
+            try:
+                self._sync_cross_surface()
+            except Exception:
+                pass
         if self.skin == "kucing" and not self._dead and \
                 self._tm_tick % 30 == 0:
             try:

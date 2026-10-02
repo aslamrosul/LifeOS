@@ -34,6 +34,7 @@
     <button data-panel="tasks"><span class="ico">✓</span>Tugas <span class="count" id="c-tasks">–</span></button>
     <button data-panel="insights"><span class="ico">✦</span>Insight <span class="count" id="c-insights">–</span></button>
     <button data-panel="activity"><span class="ico">◷</span>Aktivitas <span class="count" id="c-focus">–</span></button>
+    <button data-panel="riwayat"><span class="ico">▤</span>Riwayat <span class="count" id="c-days">–</span></button>
     <button data-panel="capture"><span class="ico">+</span>Catat</button>
     <button data-panel="system"><span class="ico">◈</span>Sistem</button>
   </nav>
@@ -199,6 +200,25 @@
       </div>
       <div class="card pad-0">
         <div class="table-wrap"><table id="tbl-insights"></table></div>
+      </div>
+    </section>
+
+    <!-- ============================ RIWAYAT ============================ -->
+    <section class="panel" id="panel-riwayat">
+      <div class="page-head">
+        <h1>Riwayat harian</h1>
+        <p>Semua catatan harian di vault — pilih tanggal untuk membaca isinya.
+           Ini sumber yang sama dengan yang dipakai otak chat &amp; Telegram.</p>
+      </div>
+      <div class="grid cols-2">
+        <div class="card">
+          <h3>Tanggal</h3>
+          <div id="days-list" class="days"></div>
+        </div>
+        <div class="card">
+          <h3 id="days-title">Isi catatan</h3>
+          <pre id="days-body" class="digest" style="max-height:60vh;overflow:auto">Pilih tanggal di kiri.</pre>
+        </div>
       </div>
     </section>
 

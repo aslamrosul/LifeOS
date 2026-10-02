@@ -436,3 +436,26 @@ textarea.input { resize: vertical; min-height: 74px; font-family: inherit; }
   max-height: 28px;
   border-radius: 6px;
 }
+
+/* daftar tanggal (panel Riwayat) */
+.days { display: flex; flex-direction: column; gap: 4px; max-height: 60vh; overflow: auto; }
+.days-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.days-item:hover { border-color: var(--accent); }
+.days-item.active {
+  border-color: var(--accent);
+  background: rgba(91, 140, 255, 0.10);
+}

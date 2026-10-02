@@ -4,6 +4,19 @@ Perubahan penting LifeOS. Format mengikuti
 [Keep a Changelog](https://keepachangelog.com/id/1.1.0/); nomor versi sama
 dengan `APP_VERSION` di `core/config.py`.
 
+## [1.4.1] - 2026-10-02
+
+### Ditambahkan
+
+- **Sinkron chat live**: desktop menampilkan obrolan baru dari
+  Telegram/dashboard **selagi aplikasi terbuka** (ceking tiap ~3 detik,
+  pesan milik desktop sendiri tidak didobel).
+- **Jam asli pada riwayat** (label `Telegram` sebagai asal, bukan jam muat).
+- **Halaman Riwayat** di desktop (`🗂 Riwayat`) dan dashboard
+  (menu Riwayat + `GET /api/days`): daftar semua tanggal daily note, klik
+  untuk membaca isinya — sumber yang sama dengan otak chat.
+- 2 suite baru: `verify_riwayat.py`, `verify_chatsync.py` (352 cek hijau).
+
 ## [1.4.0] - 2026-10-02
 
 ### Diubah
