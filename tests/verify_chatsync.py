@@ -63,6 +63,35 @@ try:
     ck("tidak ada duplikat saat sinkron ulang",
        (app._sync_cross_surface() or len(app._msgs)) == len(app._msgs),
        len(app._msgs))
+    # --- 3. desktop & dashboard ikut muncul di Telegram -----------------
+    from notify import brain
+    import notify.telegram as tg
+
+    sent = []
+
+    class _FakeBot:
+        configured = True
+
+        def notify(self, text, title=""):
+            sent.append((title, text))
+            return True
+
+    real_get_bot = tg.get_bot
+    real_llm = brain._llm
+    tg.get_bot = lambda: _FakeBot()
+    brain._llm = lambda q, m: "jawaban-cermin-uji"
+    try:
+        brain.chat("cek-cermin-uji", channel="desktop")
+        ck("pesan desktop ikut terkirim ke Telegram",
+           any("cek-cermin-uji" in b for _t, b in sent), sent)
+        sent.clear()
+        brain.chat("cek-cermin-uji-2", channel="telegram")
+        ck("pesan Telegram tidak cermin ke diri sendiri", not sent, sent)
+    finally:
+        tg.get_bot = real_get_bot
+        brain._llm = real_llm
+        db.execute("DELETE FROM activity WHERE title LIKE 'cek-cermin-uji%'")
+
 finally:
     if made:
         db.execute("DELETE FROM activity WHERE id IN (%s)"

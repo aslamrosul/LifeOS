@@ -4,6 +4,16 @@ Perubahan penting LifeOS. Format mengikuti
 [Keep a Changelog](https://keepachangelog.com/id/1.1.0/); nomor versi sama
 dengan `APP_VERSION` di `core/config.py`.
 
+## [1.5.0] - 2026-10-02
+
+### Ditambahkan
+
+- **Satu percakapan, bukan tiga**: pesan dari desktop/dashboard kini juga
+  **terkirim ke Telegram** (`brain._mirror_to_telegram`), dan pesan dari
+  Telegram masuk feed desktop secara live. Percakapan yang sama mengikuti
+  pengguna dari HP ke laptop tanpa restart.
+- `verify_chatsync.py` +2 pemeriksaan untuk cermin dua arah.
+
 ## [1.4.1] - 2026-10-02
 
 ### Ditambahkan

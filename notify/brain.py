@@ -335,6 +335,26 @@ def _recent_chats(limit: int = 8) -> str:
     return "\n".join(lines)
 
 
+def _mirror_to_telegram(text: str, answer: str) -> None:
+    """Kirim salinan obrolan non-Telegram ke chat Telegram.
+
+    Dipakai ketika pesan datang dari desktop atau dashboard: tanpa ini
+    setiap permukaan jadi dunia terpisah — user justru minta semuanya
+    sama. Kegagalan diam-diam (bot belum diset) tidak boleh menjatuhkan
+    jawaban aslinya.
+    """
+    try:
+        from notify.telegram import get_bot
+
+        bot = get_bot()
+        if not bot.configured:
+            return
+        body = f"{text[:900]}\n\n{answer[:1400]}"
+        bot.notify(body, title="LifeOS")
+    except Exception:
+        pass
+
+
 def chat(text: str, channel: str = "telegram") -> str:
     """Jawab chat biasa + catat ke daily note dan index aktivitas.
 
@@ -396,4 +416,7 @@ def chat(text: str, channel: str = "telegram") -> str:
         )
     except Exception:
         pass
+    if channel != "telegram":
+        # desktop/web = percakapan yang sama, bukan percakapan terpisah
+        _mirror_to_telegram(clean, answer)
     return answer
