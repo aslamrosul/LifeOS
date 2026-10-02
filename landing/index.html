@@ -3,23 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LifeOS — Sistem Operasi Pribadi untuk Semua Agent AI</title>
-<meta name="description" content="LifeOS menyatukan semua agent AI di laptopmu — opencode, Claude, Codex, dan 20+ lainnya — plus pengingat, logbook, insight, dan vault Obsidian. Nol dependensi, Windows/Linux/macOS.">
+<title>LifeOS — Semua agent AI-mu, satu atap</title>
+<meta name="description" content="LifeOS menyatukan opencode, Claude, Codex, dan 20+ agent AI di laptopmu — plus pengingat, logbook, dan vault Obsidian. Nol dependensi. Windows, Linux, macOS.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23f5a524'/><text x='16' y='23' font-size='19' text-anchor='middle'>🐱</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Plus+Jakarta+Sans:wght@400;600;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <div class="stars" aria-hidden="true"></div>
 
-<header class="nav">
+<header class="navpill">
   <a class="brand" href="#atas"><span class="brand-cat" aria-hidden="true"></span>LifeOS</a>
-  <nav>
+  <nav aria-label="Navigasi">
     <a href="#fitur">Fitur</a>
-    <a href="#unduh">Unduh</a>
     <a href="#pasang">Pasang</a>
+    <a href="#unduh">Unduh</a>
     <a href="#faq">FAQ</a>
   </nav>
   <a class="btn small" href="https://github.com/aslamrosul/LifeOS">GitHub</a>
@@ -28,125 +28,215 @@
 <main id="atas">
   <!-- ================= HERO ================= -->
   <section class="hero">
+    <div class="hero-text">
+      <p class="kicker">Sistem operasi pribadi</p>
+      <h1>Semua agent <span class="nw">AI-mu,</span> satu atap.</h1>
+      <p class="sub">Opencode, Claude, Codex, dan 20+ lainnya — plus pengingat,
+        logbook, dan vault Obsidian. Inti nol dependensi.</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/aslamrosul/LifeOS/releases/latest"><span>Unduh gratis</span><span class="btn-in" aria-hidden="true">↓</span></a>
+        <a class="btn" href="#pasang">Cara pasang</a>
+      </div>
+      <p class="plat">Windows · Linux · macOS</p>
+    </div>
     <div class="asya-wrap" aria-hidden="true">
       <div class="asya"></div>
       <div class="asya-shadow"></div>
-      <p class="asya-name">▲ ASYA ▲</p>
-    </div>
-    <div class="hero-text">
-      <p class="kicker">★ SISTEM OPERASI PRIBADI ★</p>
-      <h1>Satu atap untuk <span class="hl">semua agent AI</span> di laptopmu.</h1>
-      <p class="sub">Semua agent AI-mu — opencode, Claude, Codex, 20+ lainnya —
-        plus pengingat, logbook, dan vault Obsidian dalam satu atap.</p>
-      <div class="cta">
-        <a class="btn primary" href="https://github.com/aslamrosul/LifeOS/releases/latest">⬇ Unduh gratis</a>
-        <a class="btn" href="#pasang">Cara pasang</a>
-      </div>
-      <p class="plat">🪟 Windows · 🐧 Linux · 🍎 macOS</p>
+      <p class="asya-name">Asya</p>
+      <ul class="asya-chips">
+        <li>0 dependensi</li>
+        <li>~25 MB RAM</li>
+      </ul>
     </div>
   </section>
 
-  <!-- ================= STATS ================= -->
-  <section class="stats reveal">
-    <div class="stat"><b>24</b><span>agent AI terdeteksi</span></div>
-    <div class="stat"><b>0</b><span>dependensi inti</span></div>
-    <div class="stat"><b>~25MB</b><span>RAM saat jalan</span></div>
-    <div class="stat"><b>3</b><span>OS didukung</span></div>
-  </section>
+  <!-- ================= TICKER ================= -->
+  <div class="ticker" aria-label="Agent yang didukung">
+    <div class="ticker-track">
+      <span>opencode</span><span>Claude</span><span>Codex</span><span>Cline</span><span>Antigravity</span><span>WorkBuddy</span><span>Gemini</span><span>Copilot</span><span>Kiro</span><span>Qoder</span><span>n8n</span><span>Hermes</span>
+      <span>opencode</span><span>Claude</span><span>Codex</span><span>Cline</span><span>Antigravity</span><span>WorkBuddy</span><span>Gemini</span><span>Copilot</span><span>Kiro</span><span>Qoder</span><span>n8n</span><span>Hermes</span>
+    </div>
+  </div>
 
   <!-- ================= FITUR ================= -->
   <section id="fitur" class="block reveal">
-    <h2>▶ Fitur</h2>
-    <div class="grid">
-      <div class="card"><h3>🤖 24 Agent, satu index</h3><p>Deteksi filesystem tanpa efek samping. Riwayat sesi SQLite, JSONL, dan file — semua terbaca dalam milidetik.</p></div>
-      <div class="card"><h3>💬 Telegram two-way</h3><p>Bukan cuma notifikasi: <code>/task</code>, <code>/note</code>, <code>/pdf</code>, kirim <b>foto</b> langsung masuk Obsidian. Chat biasa dijawab otak + memori vault.</p></div>
-      <div class="card"><h3>📷 Gambar masuk vault</h3><p>Screenshot <b>Ctrl+V</b>, drag-&amp;-drop di dashboard, foto Telegram, tempel clipboard di asisten — semua tersimpan ke <code>90_Assets</code> + embed otomatis.</p></div>
-      <div class="card"><h3>⏰ Pengingat Indonesia</h3><p>"Besok jam 9", "setiap tanggal 25", "tiap minggu Senin" — paham bahasa sehari-hari, berulang via RRULE.</p></div>
-      <div class="card"><h3>📘 Logbook magang</h3><p>Siklus bulanan, PDF siap cetak via Chrome headless, 5 template WhatsApp terisi otomatis.</p></div>
-      <div class="card"><h3>🐱 Asisten desktop</h3><p>Overlay kucing transparan, hotkey <code>Ctrl+Alt+K</code>, tray, tema Iron Cat &amp; Bunny, chat + lampiran file.</p></div>
+    <h2><span class="sq" aria-hidden="true"></span>Fitur</h2>
+    <div class="bento">
+      <div class="shell span4 tint">
+        <div class="core">
+          <h3>Telegram dua arah</h3>
+          <p>Bukan cuma notifikasi. Perintah, pengingat, PDF logbook — dan
+            foto yang dikirim langsung tersimpan ke Obsidian.</p>
+          <p class="cmds"><code>/task</code> <code>/note</code> <code>/pdf</code> <code>/logbook</code></p>
+        </div>
+      </div>
+      <div class="shell span2">
+        <div class="core">
+          <h3>Gambar masuk vault</h3>
+          <p>Screenshot Ctrl+V, drag-and-drop, foto Telegram — tersimpan ke
+            <code>90_Assets</code> dengan embed otomatis.</p>
+        </div>
+      </div>
+      <div class="shell span2">
+        <div class="core">
+          <h3>Pengingat Indonesia</h3>
+          <p>"Besok jam 9", "setiap tanggal 25" — paham bahasa sehari-hari.</p>
+        </div>
+      </div>
+      <div class="shell span2">
+        <div class="core">
+          <h3>Logbook magang</h3>
+          <p>PDF siap cetak + 5 template WhatsApp terisi otomatis.</p>
+        </div>
+      </div>
+      <div class="shell span2">
+        <div class="core">
+          <h3>24 agent, satu index</h3>
+          <p>Riwayat sesi SQLite, JSONL, dan file — terbaca milidetik.</p>
+        </div>
+      </div>
+    </div>
+    <div class="assistant-strip reveal">
+      <div>
+        <h3>Asisten desktop</h3>
+        <p>Overlay kucing transparan, hotkey Ctrl+Alt+K, chat + lampiran file, tema Iron Cat dan Bunny.</p>
+      </div>
+      <p class="keys"><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>K</kbd> <kbd>Ctrl</kbd>+<kbd>V</kbd> <kbd>Ctrl</kbd>+<kbd>Enter</kbd></p>
+    </div>
+  </section>
+
+  <!-- ================= PASANG ================= -->
+  <section id="pasang" class="block reveal">
+    <h2><span class="sq" aria-hidden="true"></span>Pasang dalam 2 menit</h2>
+    <div class="tabs" role="tablist" aria-label="Cara pasang per OS">
+      <button role="tab" aria-selected="true" data-tab="win" id="tab-win">Windows</button>
+      <button role="tab" aria-selected="false" data-tab="mac" id="tab-mac">macOS</button>
+      <button role="tab" aria-selected="false" data-tab="lin" id="tab-lin">Linux</button>
+    </div>
+    <div class="term shell">
+      <div class="core">
+        <div class="term-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+<pre data-pane="win"><code>.\lifeos.exe doctor
+.\lifeos.exe serve --open</code></pre>
+<pre data-pane="mac" hidden><code>tar xzf lifeos-*-macos.tar.gz
+cd lifeos-*
+./install/LifeOS.command   # klik 2x juga bisa</code></pre>
+<pre data-pane="lin" hidden><code>tar xzf lifeos-*-linux.tar.gz
+cd lifeos-*
+sh install/install.sh --apply</code></pre>
+        <button class="copy" type="button">Salin</button>
+      </div>
     </div>
   </section>
 
   <!-- ================= UNDUH ================= -->
   <section id="unduh" class="block reveal">
-    <h2>▶ Unduh</h2>
-    <div class="grid">
-      <div class="card os">
-        <h3>🪟 Windows</h3>
-        <p><code>lifeos.exe</code> — tanpa Python, CLI + daemon + dashboard 1 berkas.</p>
-        <a class="btn primary small" href="https://github.com/aslamrosul/LifeOS/releases/latest">lifeos.exe</a>
-      </div>
-      <div class="card os">
-        <h3>🍎 macOS</h3>
-        <p><code>lifeos-*-macos.tar.gz</code> — butuh Python 3.10+ sistem.</p>
-        <a class="btn primary small" href="https://github.com/aslamrosul/LifeOS/releases/latest">tarball macOS</a>
-      </div>
-      <div class="card os">
-        <h3>🐧 Linux</h3>
-        <p><code>lifeos-*-linux.tar.gz</code> — butuh Python 3.10+ sistem.</p>
-        <a class="btn primary small" href="https://github.com/aslamrosul/LifeOS/releases/latest">tarball Linux</a>
-      </div>
-    </div>
-    <p class="note">Verifikasi checksum <code>SHA256SUMS</code> di tiap halaman rilis. Rilis dibuat otomatis tiap tag <code>v*</code> — lihat <code>CONTRIBUTING.md</code>.</p>
-  </section>
-
-  <!-- ================= PASANG ================= -->
-  <section id="pasang" class="block reveal">
-    <h2>▶ Pasang dalam 2 menit</h2>
-    <div class="grid">
-      <div class="card">
-        <h3>Windows (EXE)</h3>
-<pre><code>.\lifeos.exe doctor
-.\lifeos.exe serve --open</code></pre>
-      </div>
-      <div class="card">
-        <h3>Windows (source)</h3>
-<pre><code>git clone https://github.com/aslamrosul/LifeOS.git
-cd LifeOS
-install\install.ps1 -Apply</code></pre>
-      </div>
-      <div class="card">
-        <h3>Linux &amp; macOS</h3>
-<pre><code>git clone https://github.com/aslamrosul/LifeOS.git
-cd LifeOS
-sh install/install.sh --apply
-lifeos serve --open</code></pre>
-      </div>
-    </div>
+    <h2><span class="sq" aria-hidden="true"></span>Unduh</h2>
+    <ul class="dl">
+      <li>
+        <span class="os" aria-hidden="true">🪟</span>
+        <div><b>Windows</b><span><code>lifeos.exe</code> — tanpa Python, klik 2x langsung jalan</span></div>
+        <a class="btn small" href="https://github.com/aslamrosul/LifeOS/releases/latest">Rilis</a>
+      </li>
+      <li>
+        <span class="os" aria-hidden="true">🍎</span>
+        <div><b>macOS</b><span><code>lifeos-*-macos.tar.gz</code> — butuh Python 3.10+</span></div>
+        <a class="btn small" href="https://github.com/aslamrosul/LifeOS/releases/latest">Rilis</a>
+      </li>
+      <li>
+        <span class="os" aria-hidden="true">🐧</span>
+        <div><b>Linux</b><span><code>lifeos-*-linux.tar.gz</code> — butuh Python 3.10+</span></div>
+        <a class="btn small" href="https://github.com/aslamrosul/LifeOS/releases/latest">Rilis</a>
+      </li>
+    </ul>
+    <p class="note">Cek <code>SHA256SUMS</code> di tiap halaman rilis. Punya Python? Cara AI: tempel prompt pasang di README ke AI favoritmu.</p>
   </section>
 
   <!-- ================= FAQ ================= -->
   <section id="faq" class="block reveal">
-    <h2>▶ FAQ</h2>
-    <dl class="faq">
-      <dt>Apakah gratis?</dt>
-      <dd>Ya, selamanya. Inti LifeOS hanya butuh Python — tanpa langganan, tanpa telemetri.</dd>
-      <dt>Dataku di mana?</dt>
-      <dd>Di laptopmu: vault Obsidian (markdown biasa) + index SQLite lokal. Tidak ada cloud LifeOS.</dd>
-      <dt>Chat AI-nya pakai apa?</dt>
-      <dd>Otak ngobrol opsional via OpenRouter (kunci milikmu). Tanpa kunci, semua fitur non-AI tetap jalan penuh.</dd>
-      <dt>Siapa Asya?</dt>
-      <dd>Maskot kucing pixel LifeOS — versi mungil dari Iron Cat, asisten overlay desktop.</dd>
-    </dl>
+    <h2><span class="sq" aria-hidden="true"></span>FAQ</h2>
+    <details open>
+      <summary>Apakah gratis?</summary>
+      <p>Ya, selamanya. Tanpa langganan, tanpa telemetri.</p>
+    </details>
+    <details>
+      <summary>Dataku tersimpan di mana?</summary>
+      <p>Di laptopmu: vault Obsidian (markdown biasa) + index SQLite lokal. Tidak ada cloud LifeOS, tidak bergabung ke siapa pun.</p>
+    </details>
+    <details>
+      <summary>Harus setup Telegram?</summary>
+      <p>Tidak. Wizard menawarkan Telegram tapi default-nya lewati — aplikasi penuh tanpanya, bisa setup kapan pun.</p>
+    </details>
+    <details>
+      <summary>Chat AI-nya pakai apa?</summary>
+      <p>Otak ngobrol opsional via OpenRouter dengan kunci milikmu. Tanpa kunci, semua fitur non-AI tetap jalan.</p>
+    </details>
+    <details>
+      <summary>Siapa Asya?</summary>
+      <p>Maskot kucing pixel LifeOS — versi mungil Iron Cat, asisten overlay desktop.</p>
+    </details>
+  </section>
+
+  <!-- ================= CTA AKHIR ================= -->
+  <section class="final reveal">
+    <h2>Biarkan laptopmu yang mengingat.</h2>
+    <a class="btn primary big" href="https://github.com/aslamrosul/LifeOS/releases/latest"><span>Unduh gratis</span><span class="btn-in" aria-hidden="true">↓</span></a>
   </section>
 </main>
 
 <footer>
-  <p>LifeOS · dibuat dengan 🐱 dan Python stdlib · <a href="https://github.com/aslamrosul/LifeOS">GitHub</a> · <a href="https://github.com/aslamrosul/LifeOS/releases/latest">Rilis</a></p>
+  <p>LifeOS v1.2.0 · Python stdlib · <a href="https://github.com/aslamrosul/LifeOS">GitHub</a> · <a href="https://github.com/aslamrosul/LifeOS/releases/latest">Rilis</a></p>
 </footer>
 <script>
 (function () {
   var els = document.querySelectorAll('.reveal');
-  if (!('IntersectionObserver' in window)) {
-    els.forEach(function (el) { el.classList.add('in'); });
-    return;
+  var show = function (el) { el.classList.add('in'); };
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        if (en.isIntersecting) { show(en.target); io.unobserve(en.target); }
+      });
+    }, { threshold: 0.12 });
+    els.forEach(function (el) { io.observe(el); });
+  } else {
+    els.forEach(show);
   }
-  var io = new IntersectionObserver(function (entries) {
-    entries.forEach(function (en) {
-      if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); }
+
+  var tabs = document.querySelectorAll('.tabs [role="tab"]');
+  var panes = document.querySelectorAll('.term pre');
+  tabs.forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      tabs.forEach(function (t) { t.setAttribute('aria-selected', 'false'); });
+      tab.setAttribute('aria-selected', 'true');
+      panes.forEach(function (pane) {
+        pane.hidden = pane.getAttribute('data-pane') !== tab.getAttribute('data-tab');
+      });
     });
-  }, { threshold: 0.12 });
-  els.forEach(function (el) { io.observe(el); });
+  });
+
+  var copy = document.querySelector('.copy');
+  if (copy) {
+    copy.addEventListener('click', function () {
+      var visible = document.querySelector('.term pre:not([hidden]) code');
+      var done = function (ok) {
+        copy.textContent = ok ? 'Disalin' : 'Gagal — salin manual';
+        setTimeout(function () { copy.textContent = 'Salin'; }, 1600);
+      };
+      if (!visible) { done(false); return; }
+      var text = visible.textContent;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+      } else {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        try { done(document.execCommand('copy')); }
+        catch (e) { done(false); }
+        document.body.removeChild(ta);
+      }
+    });
+  }
 })();
 </script>
 </body>
