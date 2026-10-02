@@ -4,6 +4,15 @@ Perubahan penting LifeOS. Format mengikuti
 [Keep a Changelog](https://keepachangelog.com/id/1.1.0/); nomor versi sama
 dengan `APP_VERSION` di `core/config.py`.
 
+## [1.2.1] - 2026-10-02
+
+### Diubah
+
+- **Unduhan langsung**: tombol landing mengarah ke
+  `releases/latest/download/<file>` (klik = unduh, tanpa buka halaman).
+  Nama tarball distabilkan (`lifeos-macos.tar.gz`, `lifeos-linux.tar.gz`
+  — tanpa versi) agar link permanen; versi tetap di tag + source.
+
 ## [1.2.0] - 2026-10-02
 
 ### Ditambahkan

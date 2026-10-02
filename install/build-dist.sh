@@ -55,7 +55,7 @@ if [ -z "$VER" ]; then
     exit 1
 fi
 
-NAME="lifeos-$VER-$DIST_OS"
+NAME="lifeos-$DIST_OS"
 STAGE="$OUT_DIR/$NAME"
 
 printf '   LIFEOS DIST BUILDER (%s)\n' "$DIST_OS"

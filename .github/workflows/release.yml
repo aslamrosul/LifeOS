@@ -110,12 +110,10 @@ jobs:
           body: |
             ## Pasang
 
-            | Kamu pakai | Ambil | Lalu |
-            |---|---|---|
             | Windows **tanpa** Python | `lifeos.exe` | `.\lifeos.exe doctor` |
             | Windows (source) | `Source code (zip)` | `install\install.ps1 -Apply` |
-            | macOS | `lifeos-*-macos.tar.gz` | `sh install/install.sh --apply` |
-            | Linux | `lifeos-*-linux.tar.gz` | `sh install/install.sh --apply` |
+            | macOS | `lifeos-macos.tar.gz` | `sh install/install.sh --apply` |
+            | Linux | `lifeos-linux.tar.gz` | `sh install/install.sh --apply` |
 
             Verifikasi checksum: `SHA256SUMS-semua.txt`.
             Panduan lengkap ada di README tiap arsip.
