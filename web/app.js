@@ -399,6 +399,29 @@ panels.activity = async () => {
       { title: 'Isi', render: (r) => `<div class="trunc" title="${esc(r.detail || r.title)}">${esc(r.title)}</div>` },
     ], chats.recent || [], 'Belum ada obrolan. Chat dari Telegram / asisten muncul di sini.');
   } catch (e) { /* activity lama tanpa kind chat — panel fokus tetap jalan */ }
+
+  const chatSend = async () => {
+    const input = $('#chat-text');
+    const text = input.value.trim();
+    if (!text) { input.focus(); return; }
+    const btn = $('#btn-chat');
+    btn.disabled = true;
+    try {
+      const r = await post('/api/chat', { text });
+      input.value = '';
+      toast('Terkirim — jawaban: ' + String(r.answer).slice(0, 120), 'ok');
+      panels.activity();
+    } catch (err) { toast(err.message, 'error'); }
+    finally { btn.disabled = false; }
+  };
+  const chatBtn = $('#btn-chat');
+  if (chatBtn && !chatBtn.dataset.ready) {
+    chatBtn.dataset.ready = '1';
+    chatBtn.addEventListener('click', chatSend);
+    $('#chat-text').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') chatSend();
+    });
+  }
 };
 
 panels.capture = async () => {

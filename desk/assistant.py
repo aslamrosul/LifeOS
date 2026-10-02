@@ -2369,9 +2369,43 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
         self.say(PLACEHOLDER, me=False, placeholder=True)
         threading.Thread(target=self._work, args=(payload,), daemon=True).start()
 
+    def _load_shared_history(self, limit: int = 10) -> None:
+        """Tampilkan obrolan terakhir dari SEMUA permukaan (satu riwayat).
+
+        Dipanggil sekali saat start: Telegram/web/desktop akhirnya
+        menunjukkan percakapan yang sama, bukan tiga dunia berbeda.
+        """
+        try:
+            from core.db import get_db
+
+            rows = get_db().query(
+                "SELECT title, detail FROM activity "
+                "WHERE kind='chat' ORDER BY ts DESC LIMIT ?", (limit,))
+        except Exception:
+            return
+        for row in reversed(rows):
+            detail = row.get("detail") or ""
+            q, _, a = detail.partition("\nA: ")
+            q = q[3:].strip() if q.startswith("Q: ") else ""
+            a = a.strip()
+            if not (q or a):
+                continue
+            if q:
+                self._msgs.append((q, True))
+                try:
+                    self.say(q, me=True)
+                except Exception:
+                    pass
+            if a:
+                self._msgs.append((a, False))
+                try:
+                    self.say(a, me=False)
+                except Exception:
+                    pass
+
     def _work(self, text: str) -> None:
         try:
-            answer = brain.chat(text)
+            answer = brain.chat(text, channel="desktop")
         except Exception as exc:
             answer = f"Ganggu sesaat ({exc}). Coba lagi ya."
         self._q.put(answer)
@@ -2424,6 +2458,10 @@ if __name__ == "__main__":
 
     try:
         _app = Assistant()
+        try:
+            _app._load_shared_history()
+        except Exception:
+            pass
         # ikon tray + hotkey global: jalan setelah jendela siap, dan TIDAK di
         # __init__ supaya suite verifikasi (yang membangun Assistant) tak
         # menyalakan thread/pystray tiap kali.

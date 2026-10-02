@@ -332,6 +332,18 @@ def _upload(req: ApiRequest) -> dict:
     return {"asset": saved.name, "size": len(raw), **record}
 
 
+@route("POST", "/api/chat")
+def _chat(req: ApiRequest) -> dict:
+    """Kirim chat dari dashboard. Masuk riwayat bersama seperti Telegram
+    dan asisten (channel='dashboard'), jawabannya dari otak yang sama."""
+    from notify import brain
+
+    text = str(req.b("text", "")).strip()
+    if not text:
+        return {"error": "teks chat kosong", "_http": 400}
+    return {"answer": brain.chat(text, channel="dashboard")}
+
+
 # ---------------------------------- tasks ----------------------------------- #
 @route("GET", "/api/tasks")
 def _tasks(req: ApiRequest) -> dict:

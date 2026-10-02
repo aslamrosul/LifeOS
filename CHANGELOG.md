@@ -4,6 +4,16 @@ Perubahan penting LifeOS. Format mengikuti
 [Keep a Changelog](https://keepachangelog.com/id/1.1.0/); nomor versi sama
 dengan `APP_VERSION` di `core/config.py`.
 
+## [1.3.0] - 2026-10-02
+
+### Ditambahkan
+
+- **Satu riwayat chat untuk 3 permukaan**: desktop memuat 10 obrolan
+  terakhir saat start (`channel="desktop"` tercatat benar), otak menyertakan
+  konteks lintas-permukaan sebelum menjawab, dashboard bisa **membalas**
+  (`POST /api/chat`, channel `dashboard`). Telegram–desktop–web akhirnya
+  satu percakapan.
+
 ## [1.2.2] - 2026-10-02
 
 ### Ditambahkan

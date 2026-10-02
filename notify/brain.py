@@ -307,6 +307,34 @@ def _llm(question: str, memory: str) -> str:
     raise last or RuntimeError("semua model gagal")
 
 
+def _recent_chats(limit: int = 8) -> str:
+    """Cuplikan Q/A terakhir dari SEMUA permukaan (telegram/desktop/dashboard).
+
+    Inilah yang membuat percakapan bersambung walau ganti perangkat: otak
+    melihat apa yang baru dibahas di mana pun sebelum menjawab.
+    """
+    try:
+        from core.db import get_db
+
+        rows = get_db().query(
+            "SELECT detail, source FROM activity "
+            "WHERE kind='chat' AND detail LIKE 'Q:%' "
+            "ORDER BY ts DESC LIMIT ?", (limit,))
+    except Exception:
+        return ""
+    lines = []
+    for row in reversed(rows):
+        detail = row.get("detail") or ""
+        q, _, a = detail.partition("\nA: ")
+        q = q[3:].strip() if q.startswith("Q: ") else ""
+        a = a.strip()
+        if q:
+            lines.append("[%s] Tanya: %s" % (row.get("source"), q[:200]))
+        if a:
+            lines.append("[%s] Jawab: %s" % (row.get("source"), a[:200]))
+    return "\n".join(lines)
+
+
 def chat(text: str, channel: str = "telegram") -> str:
     """Jawab chat biasa + catat ke daily note dan index aktivitas.
 
@@ -338,6 +366,10 @@ def chat(text: str, channel: str = "telegram") -> str:
     # catatan harian lama ("Dari riwayat terakhir...") dan fokus terabaikan.
     act = _focus_snippet() if ACTIVITY_RE.search(clean) else ""
     memory = _memory_snippet()
+    recent = _recent_chats()
+    if recent:
+        memory = ("[OBROLAN TERAKHIR lintas-permukaan]\n" + recent
+                  + ("\n\n" + memory if memory else ""))
     if act:
         memory = f"{act}\n\n{memory}" if memory else act
     try:
