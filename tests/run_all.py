@@ -56,6 +56,7 @@ SUITES = [
     ("verify_brain_ph.py", False, "any"),
     ("verify_win.py", False, "gui"),
     ("verify_riwayat.py", False, "gui"),
+    ("verify_memories.py", False, "gui"),
     ("verify_chatsync.py", False, "gui"),
     ("verify_telegram_memory.py", False, "any"),
     ("verify_backup.py", False, "any"),

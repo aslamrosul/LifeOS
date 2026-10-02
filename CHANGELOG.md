@@ -8,6 +8,9 @@ dengan `APP_VERSION` di `core/config.py`.
 
 ### Ditambahkan
 
+- **Memories desktop ikut lengkap**: halaman itu sekarang menampilkan
+  insight + log kerja + obrolan terakhir + tugas terbuka (cermin `/memori`),
+  bukan cuma insight. Suite baru `verify_memories.py`.
 - **Telegram bisa melihat semuanya dari HP**:
   - `/memori` — insight + log kerja + obrolan terakhir + tugas terbuka.
   - `/riwayat [tanggal]` — isi catatan harian (tanpa argmen = hari ini).

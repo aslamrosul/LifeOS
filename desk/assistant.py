@@ -1475,25 +1475,56 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
             show(days[0])
 
     def _ap_fill_memories(self, fr: tk.Frame) -> None:
+        """Halaman Memories: insight + log kerja + obrolan + tugas.
+
+        Cermin perintah /memori di Telegram — user minta isi yang sama
+        terlihat di kedua tempat, bukan hanya insight.
+        """
+        parts: list[str] = []
         try:
             from core.config import config
-            folder = (config.vault /
-                      str(config.get("vault_layout.insights", "50_Insights")))
-            files = sorted(folder.glob("*.md"), reverse=True)[:15]
-            if not files:
-                body = ("(belum ada insight tersimpan)\n"
-                        "Katakan \"ingat ...\" di chat untuk mulai "
-                        "menyimpan memori.")
-            else:
-                parts = []
-                for f in files:
+            from core.db import get_db
+
+            vault = config.vault
+            insights = sorted(
+                (vault / str(config.get("vault_layout.insights",
+                                         "50_Insights"))).glob("*.md"),
+                reverse=True)[:10]
+            parts.append("── INSIGHT ──")
+            if insights:
+                for f in insights:
                     txt = f.read_text(encoding="utf-8",
                                       errors="replace").strip()
                     parts.append(f"◆ {f.stem}\n{txt[:400]}")
-                body = "\n\n".join(parts)
+            else:
+                parts.append("(belum ada insight — chat \"ingat ...\" untuk "
+                             "menyimpan memori)")
+
+            logs = sorted(
+                (vault / str(config.get("vault_layout.inbox",
+                                         "00_Inbox"))).glob("*.md"),
+                reverse=True)[:10]
+            parts.append("\n── LOG KERJA ──")
+            parts += [f"◆ {f.stem}" for f in logs] or ["(belum ada)"]
+
+            chats = get_db().query(
+                "SELECT ts, source, title FROM activity WHERE kind='chat' "
+                "ORDER BY ts DESC LIMIT 10")
+            parts.append("\n── OBROLAN TERAKHIR ──")
+            parts += [f"◆ {time.strftime('%d %b %H:%M', time.localtime(c['ts'] or 0))} "
+                      f"[{c['source']}] {str(c['title'])[:70]}" for c in chats] \
+                or ["(belum ada)"]
+
+            tasks = get_db().list_tasks("open", limit=10)
+            parts.append("\n── TUGAS TERBUKA ──")
+            parts += [f"◆ {str(t['title'])[:70]}" for t in tasks] \
+                or ["(tidak ada)"]
+
+            parts.append(f"\nVault: {vault}")
         except Exception as exc:
-            body = f"(gagal membaca memori: {exc})"
-        self._ap_text_page(fr, "📖  Memories — insight tersimpan", body)
+            parts.append(f"(gagal membaca memori: {exc})")
+        self._ap_text_page(fr, "📖  Memories — insight, log, obrolan, tugas",
+                           "\n".join(parts))
 
     def _ap_fill_tasks(self, fr: tk.Frame) -> None:
         try:
