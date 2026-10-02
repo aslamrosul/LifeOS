@@ -4,6 +4,18 @@ Perubahan penting LifeOS. Format mengikuti
 [Keep a Changelog](https://keepachangelog.com/id/1.1.0/); nomor versi sama
 dengan `APP_VERSION` di `core/config.py`.
 
+## [1.4.0] - 2026-10-02
+
+### Diubah
+
+- **Wizard setup: Obsidian jadi opsional + serba otomatis.** Langkah 2/5
+  kini bertanya "Mau pakai Obsidian?" (Pakai disarankan / Lewati).
+  Kalau YA: tombol Unduh Obsidian, Pilih folder, Buatkan otomatis, dan
+  Buka folder vault — folder + struktur + contoh catatan dibuatkan
+  wizard (Windows/macOS/Linux sama, mode teks + GUI sama). Kalau LEWATI:
+  LifeOS jalan penuh memakai folder internal `~/.lifeos/vault`.
+  `lifeos setup --check` ikut melapor mode Obsidian + status terpasang.
+
 ## [1.3.1] - 2026-10-02
 
 ### Diperbaiki

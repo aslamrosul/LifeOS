@@ -3,12 +3,16 @@
 Pengguna yang klik 2x ``lifeos.exe`` (atau ``LifeOS.command`` / ``.desktop``)
 tanpa argumen mendarat di sini bila ``app.setup_done`` belum diset:
 
-    Selamat datang (Asya pixel) -> Vault -> Telegram (default LEWATI) ->
-    Tutorial (tiap halaman ada tombol Buka = dashboard asli) -> Selesai.
+    Selamat datang (Asya pixel) -> Obsidian (opsional, bisa LEWATI) ->
+    Telegram (default LEWATI) -> Tutorial -> Selesai.
 
 Aturan:
   * Tanpa tkinter (Linux/macOS tanpa python3-tk, atau ``--terminal``):
     wizard teks dengan alur yang sama di console.
+  * Obsidian TIDAK PERNAH wajib. Default = pakai (disarankan), tapi user
+    bisa pilih "Lewati" — LifeOS tetap jalan penuh memakai folder internal
+    di ``~/.lifeos/vault``. Bila user pilih pakai, wizard yang buatkan
+    folder + struktur + contoh catatan otomatis (Windows/macOS/Linux sama).
   * Telegram TIDAK PERNAH wajib. Default = lewati; aplikasi penuh tanpa bot.
   * Data selalu milik mesin ini (vault + ``~/.lifeos`` user bersangkutan) —
     tidak ada yang bergabung ke siapa pun.
@@ -18,13 +22,19 @@ Aturan:
 
 from __future__ import annotations
 
+import os
+import shutil
+import sys
 import webbrowser
 from pathlib import Path
+from urllib.parse import quote as _urlquote
 
 from core.config import config
 from core.log import get_logger
 
 log = get_logger("lifeos.setup")
+
+OBSIDIAN_DOWNLOAD = "https://obsidian.md/download"
 
 TUTORIAL = [
     ("Ringkasan", "Hari ini dalam satu layar: agent, repo, tugas, insight.",
@@ -50,16 +60,137 @@ SHORTCUTS = [
 ]
 
 
+# ------------------------------------------------- obsidian (opsional) --- #
+def detect_obsidian() -> tuple[bool, str]:
+    """Cek apakah aplikasi Obsidian terpasang. Kembalikan (ya, detail).
+
+    Murni deteksi lokal, tanpa efek samping, jalan di Windows/macOS/Linux.
+    """
+    found = shutil.which("obsidian")
+    if found:
+        return True, found
+    cands: list[Path] = []
+    if sys.platform == "win32":
+        local = os.environ.get("LOCALAPPDATA", "")
+        pf = os.environ.get("ProgramFiles", r"C:\Program Files")
+        pf86 = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
+        cands = [Path(local) / "Obsidian" / "Obsidian.exe",
+                 Path(pf) / "Obsidian" / "Obsidian.exe",
+                 Path(pf86) / "Obsidian" / "Obsidian.exe"]
+    elif sys.platform == "darwin":
+        cands = [Path("/Applications/Obsidian.app"),
+                 Path.home() / "Applications" / "Obsidian.app"]
+    else:
+        cands = [Path("/usr/bin/obsidian"),
+                 Path("/snap/bin/obsidian"),
+                 Path.home() / ".local" / "bin" / "obsidian"]
+    for cand in cands:
+        try:
+            if cand.exists():
+                return True, str(cand)
+        except OSError:
+            continue
+    return False, ""
+
+
+def internal_vault() -> Path:
+    """Folder data internal bila user melewati Obsidian."""
+    return Path(config.home) / "vault"
+
+
+def default_obsidian_vault() -> Path:
+    """Saran folder vault Obsidian (belum tentu ada — wizard yang buatkan)."""
+    try:
+        cur = Path(config.vault)
+        if cur and str(cur) != str(internal_vault()):
+            return cur
+    except (OSError, TypeError):
+        pass
+    if sys.platform == "win32":
+        legacy = Path(r"D:\ObsidianVault")
+        try:
+            if legacy.is_dir() or not Path.home().joinpath(
+                    "ObsidianVault").exists():
+                # Mesin Windows lama memakai D:\ObsidianVault; mesin baru
+                # tanpa drive D akan jatuh ke ~/ObsidianVault di bawah.
+                if legacy.drive and Path(legacy.drive).exists():
+                    return legacy
+        except OSError:
+            pass
+    return Path.home() / "ObsidianVault"
+
+
+def ensure_vault_structure(target: Path) -> Path:
+    """Buatkan folder + struktur + contoh catatan. Idempoten, semua OS."""
+    from core.vault import Vault
+
+    target = Path(target).expanduser()
+    target.mkdir(parents=True, exist_ok=True)
+    Vault(target).ensure()
+    readme = target / "Selamat datang.md"
+    try:
+        if not readme.exists() and not any(target.glob("*.md")):
+            readme.write_text(
+                "# Selamat datang di LifeOS\n\n"
+                "Vault ini dibuat otomatis oleh wizard setup.\n\n"
+                "Buka folder ini sebagai vault di Obsidian "
+                "(Open folder as vault), lalu kembali ke LifeOS.\n",
+                encoding="utf-8",
+            )
+    except OSError:
+        pass
+    return target
+
+
+def open_folder(path: str | Path) -> bool:
+    """Buka folder di file manager bawaan OS. True bila perintah terkirim."""
+    try:
+        if sys.platform == "win32":
+            os.startfile(str(path))  # type: ignore[attr-defined]
+            return True
+        import subprocess
+
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", str(path)])
+        else:
+            subprocess.Popen(["xdg-open", str(path)])
+        return True
+    except (OSError, AttributeError, RuntimeError):
+        return False
+
+
+def open_obsidian_download() -> bool:
+    """Buka halaman unduh Obsidian di browser. True bila terkirim."""
+    try:
+        return bool(webbrowser.open(OBSIDIAN_DOWNLOAD))
+    except (webbrowser.Error, OSError):
+        return False
+
+
+def try_open_in_obsidian(path: str | Path) -> bool:
+    """Coba buka vault di aplikasi Obsidian via URI. Gagal = False (aman)."""
+    try:
+        return bool(webbrowser.open(
+            "obsidian://open?path=" + _urlquote(str(path))))
+    except (webbrowser.Error, OSError):
+        return False
+
+
 # ---------------------------------------------------------------- logika --- #
 def setup_state() -> dict:
     """Kondisi setup saat ini. Murni, tanpa efek samping, tanpa Tk."""
     from notify.telegram import get_bot
 
     vault = Path(config.vault)
+    installed, detail = detect_obsidian()
     return {
         "setup_done": bool(config.get("app.setup_done", False)),
+        "use_obsidian": bool(config.get("vault.use_obsidian", True)),
+        "obsidian_installed": installed,
+        "obsidian_path": detail,
         "vault": str(vault),
         "vault_exists": vault.is_dir(),
+        "internal_vault": str(internal_vault()),
         "telegram": get_bot().configured,
         "home": str(config.home),
         "version": str(config.get("app.version", "?")),
@@ -67,16 +198,32 @@ def setup_state() -> dict:
 
 
 def apply_setup(vault_path: str = "", use_telegram: bool = False,
-                token: str = "", chat: str = "") -> dict:
+                token: str = "", chat: str = "",
+                use_obsidian: bool = True) -> dict:
     """Tulis pilihan user. Dipakai GUI maupun terminal. Kembalikan laporan."""
-    from core.vault import get_vault
+    from core.vault import Vault
+    import core.vault as _vault_mod
 
-    report: dict = {"vault": "", "telegram": "dilewati", "errors": []}
-    target = Path(vault_path or "").expanduser() or Path(config.vault)
+    report: dict = {"vault": "", "telegram": "dilewati",
+                    "obsidian": "dipakai" if use_obsidian else "dilewati",
+                    "errors": []}
+    if use_obsidian:
+        target = Path(vault_path or "").expanduser() or default_obsidian_vault()
+    else:
+        target = internal_vault()
     try:
+        config.set("vault.use_obsidian", bool(use_obsidian))
         config.set("paths.vault", str(target))
         config.ensure_dirs()
-        get_vault().ensure()
+        Vault(target).ensure()
+        try:
+            if _vault_mod._vault is None:
+                _vault_mod._vault = Vault(target)
+            else:
+                _vault_mod._vault.root = target
+        except (AttributeError, OSError):
+            pass
+        ensure_vault_structure(target)
         report["vault"] = str(target)
     except OSError as exc:
         report["errors"].append(f"vault: {exc}")
@@ -93,7 +240,8 @@ def apply_setup(vault_path: str = "", use_telegram: bool = False,
     if not report["errors"]:
         config.set("app.setup_done", True)
     config.save()
-    log.info("setup: vault=%s telegram=%s", report["vault"], report["telegram"])
+    log.info("setup: obsidian=%s vault=%s telegram=%s",
+             report["obsidian"], report["vault"], report["telegram"])
     return report
 
 
@@ -114,8 +262,29 @@ def run_terminal() -> int:
     print("  Data hanya di laptop ini, tidak bergabung ke siapa pun.")
     print()
     st = setup_state()
-    default = st["vault"]
-    vault = input(f"  Vault Obsidian [{default}]: ").strip() or default
+    if st["obsidian_installed"]:
+        print(f"  Obsidian terpasang ({st['obsidian_path']}).")
+    else:
+        print("  Obsidian belum terdeteksi — tidak masalah, bisa dipasang")
+        print(f"  nanti dari {OBSIDIAN_DOWNLOAD}")
+    print("  Mau pakai Obsidian? (disarankan Ya — catatan bisa dibuka di")
+    print("  aplikasi Obsidian; Lewati = LifeOS pakai folder internal saja)")
+    ans = input("  Pakai Obsidian? [Ya/lewati]: ").strip().lower()
+    use_obs = ans not in ("t", "tidak", "no", "n", "lewati", "skip", "l")
+    vault = ""
+    if use_obs:
+        default = st["vault"] if st["use_obsidian"] else str(
+            default_obsidian_vault())
+        vault = input(f"  Folder vault Obsidian [{default}]: ").strip() or default
+        print("  Folder + struktur + contoh catatan akan dibuatkan otomatis.")
+        if not st["obsidian_installed"]:
+            dl = input("  Buka halaman unduh Obsidian sekarang? [y/N]: "
+                       ).strip().lower()
+            if dl in ("y", "ya", "yes"):
+                open_obsidian_download()
+    else:
+        print(f"  Obsidian dilewati — LifeOS pakai folder internal:")
+        print(f"  {st['internal_vault']} (dibuatkan otomatis).")
     print()
     print("  Telegram? (opsional — aplikasi penuh tanpanya)")
     tele = input("  Setup Telegram sekarang? [Lewati]: ").strip().lower()
@@ -135,20 +304,28 @@ def run_terminal() -> int:
         print(f"    {title}: {desc} -> {tip}")
     print("  Shortcut: " + ", ".join(f"{k} = {v}" for k, v in SHORTCUTS))
     print()
-    rep = apply_setup(vault, use_tele, token, chat)
+    rep = apply_setup(vault, use_tele, token, chat, use_obsidian=use_obs)
     if rep["errors"]:
         print("  Belum selesai:")
         for err in rep["errors"]:
             print(f"    - {err}")
         return 1
-    print(f"  Selesai. Vault: {rep['vault']} | Telegram: {rep['telegram']}")
+    print(f"  Selesai. Obsidian: {rep['obsidian']} | Vault: {rep['vault']} "
+          f"| Telegram: {rep['telegram']}")
+    if use_obs and not st["obsidian_installed"]:
+        print("  Buka folder vault sebagai vault di Obsidian setelah install:")
+        print(f"  {rep['vault']}")
     return 0
 
 
 def run_check() -> int:
     """`lifeos setup --check`: laporkan status, selalu exit 0."""
     st = setup_state()
+    obs = "dipakai" if st["use_obsidian"] else "dilewati"
+    inst = ("terpasang" if st["obsidian_installed"]
+            else "belum terdeteksi")
     print(f"  setup_done : {'ya' if st['setup_done'] else 'belum'}")
+    print(f"  obsidian   : {obs} ({inst})")
     print(f"  vault      : {st['vault']} "
           f"({'ada' if st['vault_exists'] else 'belum ada'})")
     print(f"  telegram   : {'aktif' if st['telegram'] else 'belum setup'}")
@@ -232,8 +409,10 @@ def run_gui() -> bool:
     root.geometry("680x560")
     root.configure(bg=BG)
     done = {"ok": False}
-    data = {"vault": setup_state()["vault"], "use_tele": False,
-            "token": "", "chat": ""}
+    _st0 = setup_state()
+    data = {"vault": _st0["vault"],
+            "use_obsidian": _st0.get("use_obsidian", True),
+            "use_tele": False, "token": "", "chat": ""}
 
     title = tk.Label(root, text="", font=("Segoe UI", 15, "bold"),
                      bg=BG, fg=ACC)
@@ -265,27 +444,101 @@ def run_gui() -> bool:
         c.pack(pady=8)
         _paint_asya(c)
         lbl(body, "LifeOS menyatukan semua agent AI di laptop ini + pengingat, "
-                  "logbook, dan vault Obsidian.\n\n5 langkah, sekitar 2 menit. "
+                  "logbook, dan catatan.\n\n5 langkah, sekitar 2 menit. "
+                  "Obsidian opsional — bisa dilewati. "
                   "Data hanya di laptop ini — tidak bergabung ke siapa pun.").pack()
 
     def page_vault():
-        title.configure(text="Langkah 2/5 — Vault (datamu)")
-        lbl(body, "Vault = folder catatan Obsidian-mu (markdown biasa). "
-                  "Kalau kosong, LifeOS buatkan strukturnya otomatis.").pack()
-        row = tk.Frame(body, bg=BG)
-        row.pack(fill=tk.X, pady=10)
+        title.configure(text="Langkah 2/5 — Obsidian (opsional)")
+        lbl(body, "Mau pakai Obsidian? Kalau YA, LifeOS yang buatkan "
+                  "semuanya: folder vault + struktur + contoh catatan, "
+                  "di Windows/macOS/Linux sama.\nKalau LEWATI, LifeOS tetap "
+                  "jalan penuh memakai folder internal otomatis.").pack()
+        installed, detail = detect_obsidian()
+        if installed:
+            status_txt = f"Obsidian terpasang ({detail})."
+        else:
+            status_txt = ("Obsidian belum terdeteksi di laptop ini — "
+                          "tidak masalah, vault tetap dibuatkan dulu.")
+        status = lbl(body, status_txt,
+                     fg="#8be89b" if installed else "#f5a524")
+        status.pack(anchor=tk.W, pady=(8, 0))
+        btnrow = tk.Frame(body, bg=BG)
+        btnrow.pack(anchor=tk.W, pady=4)
+        tk.Button(btnrow, text="Unduh Obsidian",
+                  command=open_obsidian_download).pack(side=tk.LEFT)
+        tk.Button(btnrow, text="Buka folder vault",
+                  command=lambda: open_folder(
+                      ent.get().strip() or data["vault"])).pack(
+                          side=tk.LEFT, padx=8)
+        mode_obs = tk.StringVar(
+            value="pakai" if data.get("use_obsidian", True) else "lewati")
+        step["mode_obs"] = mode_obs
+        tk.Radiobutton(body, text="Pakai Obsidian (disarankan)",
+                       variable=mode_obs, value="pakai", bg=BG, fg=FG,
+                       selectcolor=BG, font=("Segoe UI", 10),
+                       activebackground=BG).pack(anchor=tk.W, pady=(8, 0))
+        tk.Radiobutton(body, text="Lewati — tanpa Obsidian "
+                                  "(pakai folder internal otomatis)",
+                       variable=mode_obs, value="lewati", bg=BG, fg=FG,
+                       selectcolor=BG, font=("Segoe UI", 10),
+                       activebackground=BG).pack(anchor=tk.W)
+        frm = tk.Frame(body, bg=BG)
+        frm.pack(fill=tk.X, pady=6)
+        lbl(frm, "Folder vault:").pack(anchor=tk.W)
+        row = tk.Frame(frm, bg=BG)
+        row.pack(fill=tk.X)
         ent = tk.Entry(row, width=58, font=("Segoe UI", 10))
         ent.insert(0, data["vault"])
         ent.pack(side=tk.LEFT)
-        tk.Button(row, text="Pilih…",
-                  command=lambda: (ent.delete(0, tk.END),
-                                   ent.insert(0, filedialog.askdirectory() or
-                                              ent.get()))).pack(side=tk.LEFT,
-                                                                padx=8)
+
+        def _choose():
+            picked = filedialog.askdirectory()
+            if picked:
+                ent.delete(0, tk.END)
+                ent.insert(0, picked)
+
+        def _auto():
+            suggest = (ent.get().strip() or default_obsidian_vault()
+                       if mode_obs.get() == "pakai"
+                       else str(internal_vault()))
+            try:
+                ensure_vault_structure(suggest)
+                ent.delete(0, tk.END)
+                ent.insert(0, suggest)
+                err.configure(text=f"Dibuatkan: {suggest}",
+                              fg="#8be89b")
+            except OSError as exc:
+                err.configure(text=f"Gagal membuat: {exc}", fg="#ff8fa3")
+
+        tk.Button(row, text="Pilih…", command=_choose).pack(side=tk.LEFT,
+                                                           padx=8)
+        tk.Button(row, text="Buatkan otomatis", command=_auto).pack(
+            side=tk.LEFT)
         err = lbl(body, "", fg="#ff8fa3")
         err.pack()
         step["ent"] = ent
         step["err"] = err
+
+        def _toggle(*_a):
+            use = mode_obs.get() == "pakai"
+            ent.configure(state=tk.NORMAL if use else tk.DISABLED)
+            if not use:
+                ent.delete(0, tk.END)
+                ent.insert(0, str(internal_vault()))
+                err.configure(text="Mode tanpa Obsidian — folder internal "
+                                   "dipakai otomatis.", fg="#f5a524")
+            else:
+                if ent.get().strip() == str(internal_vault()):
+                    ent.delete(0, tk.END)
+                    ent.insert(0, str(default_obsidian_vault()))
+                err.configure(text="", fg="#ff8fa3")
+
+        try:
+            mode_obs.trace_add("write", _toggle)
+        except AttributeError:
+            mode_obs.trace("w", lambda *_a: _toggle())
+        _toggle()
 
     def page_telegram():
         title.configure(text="Langkah 3/5 — Telegram (opsional)")
@@ -344,9 +597,13 @@ def run_gui() -> bool:
 
     def page_finish():
         title.configure(text="Langkah 5/5 — Siap!")
+        obs = ("dipakai" if data.get("use_obsidian", True)
+               else "dilewati (folder internal)")
         tele = "aktif" if data["use_tele"] else "dilewati (bisa kapan pun)"
-        lbl(body, f"Vault: {data['vault']}\nTelegram: {tele}\n\n"
-                  f"Tekan Selesai — dashboard terbuka di browser. "
+        lbl(body, f"Obsidian: {obs}\nVault: {data['vault']}\n"
+                  f"Telegram: {tele}\n\n"
+                  f"Tekan Selesai — LifeOS yang buatkan semuanya, lalu "
+                  f"dashboard terbuka di browser. "
                   f"Jendela hitam (console) = mesinnya; jangan ditutup "
                   f"selama memakai LifeOS.").pack()
 
@@ -360,12 +617,21 @@ def run_gui() -> bool:
         if n == 1:
             ent = step.get("ent")
             err = step.get("err")
+            mode_obs = step.get("mode_obs")
             if ent is None:
                 return True
-            data["vault"] = ent.get().strip() or data["vault"]
+            use_obs = True if mode_obs is None else (
+                mode_obs.get() == "pakai")
+            data["use_obsidian"] = use_obs
+            if not use_obs:
+                data["vault"] = str(internal_vault())
+                return True
+            data["vault"] = ent.get().strip() or str(
+                default_obsidian_vault())
             if not data["vault"]:
                 if err is not None:
-                    err.configure(text="Isi folder vault dulu.")
+                    err.configure(text="Isi folder vault dulu "
+                                       "atau tekan Buatkan otomatis.")
                 return False
         if n == 2:
             mode = step.get("mode")
@@ -401,10 +667,13 @@ def run_gui() -> bool:
             show()
         else:
             rep = apply_setup(data["vault"], data["use_tele"], data["token"],
-                              data["chat"])
+                              data["chat"],
+                              use_obsidian=data.get("use_obsidian", True))
             if rep["errors"]:
                 messagebox.showerror("Belum selesai", "\n".join(rep["errors"]))
                 return
+            if data.get("use_obsidian", True):
+                try_open_in_obsidian(rep["vault"])
             done["ok"] = True
             shutdown_preview()
             root.destroy()
