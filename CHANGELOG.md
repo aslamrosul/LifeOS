@@ -4,6 +4,16 @@ Perubahan penting LifeOS. Format mengikuti
 [Keep a Changelog](https://keepachangelog.com/id/1.1.0/); nomor versi sama
 dengan `APP_VERSION` di `core/config.py`.
 
+## [1.3.1] - 2026-10-02
+
+### Diperbaiki
+
+- **Wizard setup Langkah 2/5 Vault macet**: `lbl()` kirim `fg` ganda
+  (`TypeError: multiple values for 'fg'`) sehingga `step["ent"]` tak
+  tersimpan lalu `KeyError: 'ent'` tiap klik Lanjut. Kini pakai
+  `setdefault` + `collect()` tahan kunci hilang. Perlu rebuild
+  `lifeos.exe` / tarball agar paket unduhan ikut benar.
+
 ## [1.3.0] - 2026-10-02
 
 ### Ditambahkan

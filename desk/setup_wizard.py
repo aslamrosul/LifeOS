@@ -245,9 +245,12 @@ def run_gui() -> bool:
     step = {"n": 0}
 
     def lbl(parent, text, **kw):
-        return tk.Label(parent, text=text, bg=BG, fg=FG,
-                        font=("Segoe UI", 10), wraplength=620,
-                        justify=tk.LEFT, **kw)
+        kw.setdefault("bg", BG)
+        kw.setdefault("fg", FG)
+        kw.setdefault("font", ("Segoe UI", 10))
+        kw.setdefault("wraplength", 620)
+        kw.setdefault("justify", tk.LEFT)
+        return tk.Label(parent, text=text, **kw)
 
     def clear():
         for w in body.winfo_children():
@@ -355,19 +358,31 @@ def run_gui() -> bool:
         """Simpan isian halaman aktif. False + pesan bila tak valid."""
         n = step["n"]
         if n == 1:
-            data["vault"] = step["ent"].get().strip() or data["vault"]
+            ent = step.get("ent")
+            err = step.get("err")
+            if ent is None:
+                return True
+            data["vault"] = ent.get().strip() or data["vault"]
             if not data["vault"]:
-                step["err"].configure(text="Isi folder vault dulu.")
+                if err is not None:
+                    err.configure(text="Isi folder vault dulu.")
                 return False
         if n == 2:
-            data["use_tele"] = step["mode"].get() == "setup"
-            data["token"], data["chat"] = (step["tok"].get(),
-                                           step["cht"].get())
+            mode = step.get("mode")
+            tok = step.get("tok")
+            cht = step.get("cht")
+            res = step.get("res")
+            if mode is None or tok is None or cht is None:
+                return True
+            data["use_tele"] = mode.get() == "setup"
+            data["token"], data["chat"] = (tok.get(),
+                                           cht.get())
             if data["use_tele"] and not (data["token"].strip()
                                          and data["chat"].strip()):
-                step["res"].configure(
-                    text="Isi token + chat ID, atau pilih Lewati.",
-                    fg="#ff8fa3")
+                if res is not None:
+                    res.configure(
+                        text="Isi token + chat ID, atau pilih Lewati.",
+                        fg="#ff8fa3")
                 return False
         return True
 
