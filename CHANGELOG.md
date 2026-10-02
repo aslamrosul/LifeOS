@@ -4,6 +4,14 @@ Perubahan penting LifeOS. Format mengikuti
 [Keep a Changelog](https://keepachangelog.com/id/1.1.0/); nomor versi sama
 dengan `APP_VERSION` di `core/config.py`.
 
+## [1.6.1] - 2026-10-02
+
+### Diperbaiki
+
+- **`lifeos agents` tidak lagi menggantung saat index kosong**: pemindaian
+  otomatis dibatasi ke tahap `agents` (dulu ikut `repos` yang bisa eating
+  puluhan detik). Full scan tetap via `lifeos scan`.
+
 ## [1.6.0] - 2026-10-02
 
 ### Ditambahkan

@@ -516,10 +516,13 @@ def cmd_agents(args) -> int:
     else:
         records = [dict(r) for r in get_db().list_agents() if r.get("installed")]
         if not records:
-            print(f"  {YELLOW}Index kosong. Menjalankan pemindaian...{RESET}\n")
-            from core.sync import full_sync
+            # Hanya pindai AGENT — tahap repo bisa memakan puluhan detik
+            # dan membuat `lifeos agents` tampak macet. Sisanya dipasang
+            # lewat `lifeos scan`.
+            print(f"  {YELLOW}Index kosong. Memindai agent...{RESET}\n")
+            from core.sync import sync
 
-            full_sync()
+            sync(stages=("agents",))
             records = [dict(r) for r in get_db().list_agents() if r.get("installed")]
 
     if not args.all:

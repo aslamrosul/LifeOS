@@ -20,6 +20,15 @@ sys.path.insert(0, str(ROOT))
 import _state                 # jaring pengaman state ~/.lifeos
 _state.guard()                # snapshot kini, pulih saat keluar
 
+# Windows memakai cp1252 sebagai encoding stdout; keluaran CLI (mis. emoji
+# kalender di `lifeos status`) membuat print() melempar UnicodeEncodeError
+# bila suite dijalankan langsung tanpa PYTHONIOENCODING=utf-8.
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 T = Path(tempfile.mkdtemp(prefix="lifeos-cli-"))
 HOME = T / "home"
 VAULT = T / "vault"
