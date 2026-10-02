@@ -4,6 +4,17 @@ Perubahan penting LifeOS. Format mengikuti
 [Keep a Changelog](https://keepachangelog.com/id/1.1.0/); nomor versi sama
 dengan `APP_VERSION` di `core/config.py`.
 
+## [1.6.0] - 2026-10-02
+
+### Ditambahkan
+
+- **Telegram bisa melihat semuanya dari HP**:
+  - `/memori` — insight + log kerja + obrolan terakhir + tugas terbuka.
+  - `/riwayat [tanggal]` — isi catatan harian (tanpa argmen = hari ini).
+  - `/catatan <kata>` — cari di vault.
+  - Ketiganya terdaftar di `/help` dan ditutup suite baru
+    (`verify_telegram_memory.py`, 17 cek).
+
 ## [1.5.0] - 2026-10-02
 
 ### Ditambahkan

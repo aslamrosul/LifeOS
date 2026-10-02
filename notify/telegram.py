@@ -500,6 +500,9 @@ class TelegramBot:
             "/pdf": self._cmd_pdf,
             "/wa": self._cmd_wa,
             "/insights": self._cmd_insights,
+            "/memori": self._cmd_memori,
+            "/riwayat": self._cmd_riwayat,
+            "/catatan": self._cmd_catatan,
             "/digest": self._cmd_digest,
             "/scan": self._cmd_scan,
         })
@@ -521,6 +524,9 @@ class TelegramBot:
             "`/pdf` — kirim PDF logbook\n"
             "`/wa <nama>` — pesan WhatsApp siap kirim\n"
             "`/insights` — insight terbaru\n"
+            "`/memori` — insight + log + obrolan + tugas\n"
+            "`/riwayat [tanggal]` — catatan harian\n"
+            "`/catatan <kata>` — cari di vault\n"
             "`/digest` — rekap harian\n"
             "`/scan` — pindai ulang agent & repo\n"
             "Chat biasa — ngobrol, otomatis diingat"
@@ -749,6 +755,88 @@ class TelegramBot:
             lines.append(f"  • *{when}* — {html.escape(row['title'][:70])}")
             if row.get("tags"):
                 lines.append("      " + " ".join("#" + t for t in row["tags"][:5]))
+        return "\n".join(lines)
+
+    def _cmd_memori(self, arg: str) -> str:
+        """Semua yang tersimpan: insight + log activity (bukan cuma insight)."""
+        from core.config import config
+        from core.vault import get_vault
+
+        vault = get_vault()
+        limit = int(arg.strip()) if arg.strip().isdigit() else 8
+        lines = ["🗂 *Memori tersimpan*\n"]
+
+        insights = sorted(vault.folder("insights").glob("*.md"),
+                          reverse=True)[:limit]
+        lines.append(f"_Insight ({len(insights)} terbaru)_")
+        lines += [f"  • {f.stem[-42:]}" for f in insights] or ["  (belum ada)"]
+
+        logs = sorted(vault.folder("inbox").glob("*.md"),
+                      reverse=True)[:limit]
+        lines.append(f"\n_Log kerja ({len(logs)} terbaru)_")
+        lines += [f"  • {f.stem[11:][:-3]}" for f in logs] or ["  (belum ada)"]
+
+        chats = get_db().query(
+            "SELECT ts, title, source FROM activity WHERE kind='chat' "
+            "ORDER BY ts DESC LIMIT ?", (limit,))
+        lines.append(f"\n_Obrolan terakhir ({len(chats)})_")
+        lines += [f"  • {_fmt_when(c['ts'])} [{c['source']}] "
+                  f"{html.escape(str(c['title'])[:50])}" for c in chats] \
+            or ["  (belum ada)"]
+
+        tasks = get_db().list_tasks("open", limit=limit)
+        lines.append(f"\n_Tugas terbuka ({len(tasks)})_")
+        lines += [f"  • {html.escape(str(t['title'])[:55])}" for t in tasks] \
+            or ["  (tidak ada)"]
+
+        lines.append(f"\nVault: `{config.vault}`")
+        return "\n".join(lines)
+
+    def _cmd_riwayat(self, arg: str) -> str:
+        """Daftar tanggal daily note; tanpa argmen = isi hari ini."""
+        import re as _re
+
+        from core.vault import get_vault, wib
+
+        vault = get_vault()
+        folder = vault.folder("daily")
+        files = sorted(folder.glob("*.md"), reverse=True)
+        if not files:
+            return ("Belum ada catatan harian. Chat biasa apa saja, "
+                    "dan LifeOS mencatatnya di sini.")
+        arg = arg.strip()
+        if not arg:
+            target = folder / f"{wib().date().isoformat()}.md"
+        elif _re.fullmatch(r"\d{4}-\d{2}-\d{2}", arg):
+            target = folder / f"{arg}.md"
+        else:
+            dates = ", ".join(f.stem for f in files[:10])
+            return (f"📅 *Riwayat harian*\n\n{len(files)} tanggal. "
+                    f"Kirim `/riwayat 2026-09-30`.\n\n{dates}")
+
+        if not target.is_file():
+            return (f"Tidak ada catatan untuk {target.stem}. "
+                    f"Yang ada: " + ", ".join(f.stem for f in files[:10]))
+        body = vault.read_raw(target)
+        head = body[:2600] + ("\n… (potong, buka di vault untuk penuh)"
+                              if len(body) > 2600 else "")
+        return f"📅 *{target.stem}*\n\n{head}"
+
+    def _cmd_catatan(self, arg: str) -> str:
+        """Cari di vault (vault adalah sumber kebenaran)."""
+        from core.vault import get_vault
+
+        term = arg.strip()
+        if not term:
+            return "Format: /catatan kata kunci"
+        hits = get_vault().search(term, limit=8)
+        if not hits:
+            return (f"Tak ada hasil untuk \"{term}\". "
+                    f"Coba kata lebih pendek, atau /riwayat untuk daftar tanggal.")
+        lines = [f"🔎 *Hasil untuk \"{html.escape(term)}\"*\n"]
+        for h in hits:
+            lines.append(f"  • {html.escape(h['title'][:60])}\n"
+                         f"    {html.escape(h['excerpt'][:110])}")
         return "\n".join(lines)
 
     def _cmd_digest(self, _arg: str) -> str:

@@ -57,6 +57,7 @@ SUITES = [
     ("verify_win.py", False, "gui"),
     ("verify_riwayat.py", False, "gui"),
     ("verify_chatsync.py", False, "gui"),
+    ("verify_telegram_memory.py", False, "any"),
     ("verify_backup.py", False, "any"),
     ("verify_cli.py", False, "any"),
     ("verify_hotkey.py", True, "win32"),
