@@ -390,6 +390,15 @@ panels.activity = async () => {
     { title: 'Judul jendela', render: (r) =>
         `<div class="trunc" title="${esc(r.title)}">${esc(r.title)}</div>` },
   ], f.recent || [], 'Belum ada log.');
+
+  try {
+    const chats = await api('/api/activity?limit=20&kind=chat');
+    table($('#tbl-chat'), [
+      { title: 'Waktu', cls: 'nowrap small', render: (r) => fmt.when(r.ts) },
+      { title: 'Dari', cls: 'nowrap small faint', render: (r) => esc(r.source) },
+      { title: 'Isi', render: (r) => `<div class="trunc" title="${esc(r.detail || r.title)}">${esc(r.title)}</div>` },
+    ], chats.recent || [], 'Belum ada obrolan. Chat dari Telegram / asisten muncul di sini.');
+  } catch (e) { /* activity lama tanpa kind chat — panel fokus tetap jalan */ }
 };
 
 panels.capture = async () => {

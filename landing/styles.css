@@ -640,8 +640,9 @@ kbd {
 .ccard.mystery { border-top-color: var(--line); border-top-style: dashed; }
 .cc-photo {
   width: 100%;
-  aspect-ratio: 1;
+  height: 200px;
   object-fit: cover;
+  object-position: top;
   border-radius: 12px;
   border: 1px solid var(--line);
   background: #14101d;
@@ -655,13 +656,13 @@ kbd {
 }
 .qq {
   font-family: "Press Start 2P", monospace !important;
-  font-size: 64px !important;
+  font-size: 56px !important;
   color: var(--line) !important;
   text-align: center;
   background: #14101d;
   border: 2px dashed var(--line);
   border-radius: 12px;
-  aspect-ratio: 1;
+  height: 200px;
   display: flex !important;
   align-items: center;
   justify-content: center;

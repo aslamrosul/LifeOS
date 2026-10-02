@@ -4,6 +4,15 @@ Perubahan penting LifeOS. Format mengikuti
 [Keep a Changelog](https://keepachangelog.com/id/1.1.0/); nomor versi sama
 dengan `APP_VERSION` di `core/config.py`.
 
+## [1.2.2] - 2026-10-02
+
+### Ditambahkan
+
+- **Tabel Obrolan di dashboard** (panel Aktivitas): 20 chat terakhir dari
+  Telegram & asisten (`/api/activity?kind=chat`) — riwayat chat kini
+  terlihat di ketiga permukaan.
+- **Kartu karakter dipadatkan** (foto 200px, bukan persegi penuh).
+
 ## [1.2.1] - 2026-10-02
 
 ### Diubah
