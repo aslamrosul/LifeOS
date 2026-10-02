@@ -612,30 +612,77 @@ kbd {
   font-size: 13px;
 }
 
-/* karakter: foto asli + sapaan khas */
-.char { margin-bottom: 16px; border-top: 4px solid #e8562a; }
-.char.pink { border-top-color: #e8478f; }
-.char-in {
+/* karakter: korsel geser, maks 3 terlihat */
+.carousel {
+  position: relative;
   display: flex;
-  gap: 26px;
   align-items: center;
+  gap: 10px;
 }
-.char-in.flip { flex-direction: row-reverse; }
-.char-photo {
-  width: 190px;
-  height: 190px;
-  flex: none;
+.track {
+  display: flex;
+  gap: 16px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  padding: 4px 2px 12px;
+  flex: 1;
+  min-width: 0;
+}
+.track::-webkit-scrollbar { display: none; }
+.ccard {
+  flex: 0 0 calc((100% - 32px) / 3);
+  scroll-snap-align: start;
+  border-top: 4px solid #e8562a;
+  margin-bottom: 0;
+}
+.ccard.pink { border-top-color: #e8478f; }
+.ccard.mystery { border-top-color: var(--line); border-top-style: dashed; }
+.cc-photo {
+  width: 100%;
+  aspect-ratio: 1;
   object-fit: cover;
-  border-radius: 14px;
+  border-radius: 12px;
   border: 1px solid var(--line);
   background: #14101d;
+  margin-bottom: 14px;
 }
-.char-in h3 { margin: 0 0 6px; font-size: 22px; }
-.char .greet {
+.ccard h3 { margin: 0 0 6px; font-size: 20px; }
+.ccard .greet {
   color: var(--ink) !important;
   font-weight: 600;
   margin-bottom: 8px !important;
 }
+.qq {
+  font-family: "Press Start 2P", monospace !important;
+  font-size: 64px !important;
+  color: var(--line) !important;
+  text-align: center;
+  background: #14101d;
+  border: 2px dashed var(--line);
+  border-radius: 12px;
+  aspect-ratio: 1;
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  margin: 0 0 14px !important;
+}
+.car-btn {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 2px solid var(--accent);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform 0.18s var(--spring), opacity 0.18s;
+}
+.car-btn:hover { transform: translateY(-2px); }
+.car-btn:active { transform: scale(0.94); }
+.car-btn[disabled] { opacity: 0.3; cursor: default; transform: none; }
 .tag {
   font-size: 12.5px;
   font-weight: 700;
@@ -831,8 +878,8 @@ footer a { color: var(--accent); }
   .asya { --px: 10px; }
   .bento { grid-template-columns: 1fr; }
   .span4, .span2 { grid-column: span 1; }
-  .char-in, .char-in.flip { flex-direction: column; text-align: center; }
-  .char-photo { width: 160px; height: 160px; }
+  .ccard { flex-basis: 78%; }
+  .car-btn { display: none; }
   .block { padding: 64px 20px 8px; }
   .dl li { flex-wrap: wrap; }
   .dl .btn { width: 100%; justify-content: center; }

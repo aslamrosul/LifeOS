@@ -109,31 +109,47 @@
   <!-- ================= KARAKTER ================= -->
   <section id="karakter" class="block reveal">
     <h2><span class="sq" aria-hidden="true"></span>Karakter</h2>
-    <div class="char shell">
-      <div class="core char-in">
-        <img class="char-photo" src="characters/iron-cat.png" alt="Iron Cat"
-             width="512" height="512" loading="lazy">
-        <div>
-          <h3>Iron Cat <span class="tag">bawaan</span></h3>
-          <p class="greet">"Halo! Aku Iron Cat, siap bantu kamu hari ini!"</p>
-          <p>Overlay kucing transparan yang menemani di atas semua jendela.
-            Aksen oranye, bubble sapaan, dan kartu motivasi harian.</p>
-        </div>
+    <div class="carousel">
+      <button class="car-btn prev" type="button" aria-label="Karakter sebelumnya">‹</button>
+      <div class="track" id="char-track" tabindex="0" aria-label="Daftar karakter, geser untuk melihat semua">
+        <article class="shell ccard">
+          <div class="core">
+            <img class="cc-photo" src="characters/iron-cat.png" alt="Iron Cat"
+                 width="512" height="512" loading="lazy">
+            <h3>Iron Cat <span class="tag">bawaan</span></h3>
+            <p class="greet">"Halo! Aku Iron Cat, siap bantu kamu hari ini!"</p>
+            <p>Overlay transparan di atas semua jendela. Aksen oranye.</p>
+          </div>
+        </article>
+        <article class="shell ccard pink">
+          <div class="core">
+            <img class="cc-photo" src="characters/bunny.png" alt="Bunny"
+                 width="512" height="512" loading="lazy">
+            <h3>Bunny</h3>
+            <p class="greet">"Halo! Aku Bunny, siap bantu kamu hari ini!"</p>
+            <p>Sidebar pink, avatar dan animasi idle ikut berganti.</p>
+          </div>
+        </article>
+        <article class="shell ccard mystery">
+          <div class="core">
+            <p class="qq" aria-hidden="true">?</p>
+            <h3>Segera hadir</h3>
+            <p class="greet">"Hmm... siapa ya?"</p>
+            <p>Karakter baru sedang disiapkan.</p>
+          </div>
+        </article>
+        <article class="shell ccard mystery">
+          <div class="core">
+            <p class="qq" aria-hidden="true">?</p>
+            <h3>Segera hadir</h3>
+            <p class="greet">"Tunggu aku ya!"</p>
+            <p>Karakter baru sedang disiapkan.</p>
+          </div>
+        </article>
       </div>
+      <button class="car-btn next" type="button" aria-label="Karakter berikutnya">›</button>
     </div>
-    <div class="char shell pink">
-      <div class="core char-in flip">
-        <img class="char-photo" src="characters/bunny.png" alt="Bunny"
-             width="512" height="512" loading="lazy">
-        <div>
-          <h3>Bunny</h3>
-          <p class="greet">"Halo! Aku Bunny, siap bantu kamu hari ini!"</p>
-          <p>Ganti lewat layar pilih karakter — sidebar pink, avatar dan
-            animasi idle-nya ikut berganti.</p>
-        </div>
-      </div>
-    </div>
-    <p class="note">Asya — kucing pixel di atas — maskot halaman ini, versi mungil Iron Cat.</p>
+    <p class="note">Geser ke kanan-kiri (atau tombol panah) untuk melihat semua. Ganti karakter dari layar pilih karakter di aplikasi. Asya — kucing pixel di atas — maskot halaman ini.</p>
   </section>
 
   <!-- ================= PASANG ================= -->
@@ -233,8 +249,32 @@ sh install/install.sh --apply</code></pre>
     els.forEach(show);
   }
 
-  var tabs = document.querySelectorAll('.tabs [role="tab"]');
-  var panes = document.querySelectorAll('.term pre');
+  var track = document.getElementById('char-track');
+  if (track) {
+    var prev = document.querySelector('.car-btn.prev');
+    var next = document.querySelector('.car-btn.next');
+    var step = function () {
+      var card = track.querySelector('.ccard');
+      return card ? card.getBoundingClientRect().width + 16 : 320;
+    };
+    var sync = function () {
+      var max = track.scrollWidth - track.clientWidth - 4;
+      if (prev) prev.disabled = track.scrollLeft <= 4;
+      if (next) next.disabled = track.scrollLeft >= max;
+    };
+    if (prev) prev.addEventListener('click', function () {
+      track.scrollBy({ left: -step(), behavior: 'smooth' });
+    });
+    if (next) next.addEventListener('click', function () {
+      track.scrollBy({ left: step(), behavior: 'smooth' });
+    });
+    track.addEventListener('scroll', function () {
+      window.requestAnimationFrame(sync);
+    }, { passive: true });
+    sync();
+  }
+
+  var tabs = document.querySelectorAll('.tabs [role="tab"]');  var panes = document.querySelectorAll('.term pre');
   tabs.forEach(function (tab) {
     tab.addEventListener('click', function () {
       tabs.forEach(function (t) { t.setAttribute('aria-selected', 'false'); });
