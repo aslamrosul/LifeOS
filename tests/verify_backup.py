@@ -244,20 +244,28 @@ try:
     check("Assistant punya jaring pengaman callback Tk",
           hasattr(A.Assistant, "report_callback_exception"))
 
-    if not _state.display_ok():
-        raise _state.NoDisplay("jendela Tk tak bisa dibuat (runner headless)")
-    app = A.Assistant()
     A.CRASH_LOG = T / "logs" / "callback.log"
+    if sys.platform == "win32":
+        if not _state.display_ok():
+            raise _state.NoDisplay("jendela Tk tak bisa dibuat (runner headless)")
+        app = A.Assistant()
+    else:
+        # Suite bertag "any": uji report_callback_exception langsung tanpa
+        # membuka jendela overlay desktop di runner CI POSIX.
+        app = A.Assistant.__new__(A.Assistant)
     try:
-        raise ValueError("ledakan dari callback")
-    except ValueError:
-        tb = sys.exc_info()[2]
-        app.report_callback_exception(ValueError, ValueError("ledakan"),
-                                      tb)
-    check("callback Tk yang meledak ikut terekam",
-          A.CRASH_LOG.exists() and "ledakan" in A.CRASH_LOG.read_text("utf-8"),
-          str(A.CRASH_LOG))
-    app.destroy()
+        try:
+            raise ValueError("ledakan dari callback")
+        except ValueError:
+            tb = sys.exc_info()[2]
+            app.report_callback_exception(ValueError, ValueError("ledakan"),
+                                          tb)
+        check("callback Tk yang meledak ikut terekam",
+              A.CRASH_LOG.exists() and "ledakan" in A.CRASH_LOG.read_text("utf-8"),
+              str(A.CRASH_LOG))
+    finally:
+        if sys.platform == "win32":
+            app.destroy()
 except _state.NoDisplay as exc:
     print(f"SKIP: {exc} -> uji instance asisten dilewati")
 except Exception as exc:                        # noqa: BLE001

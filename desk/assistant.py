@@ -664,8 +664,9 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
         # Segitiga solid, bukan garis tipis: piksel berwarna = bisa diklik
         # (area color-key tembus klik), jadi pegangannya harus solid.
         gs = int(20 * S)
+        grip_cursor = "sizing" if sys.platform == "win32" else "arrow"
         grip = tk.Canvas(self, bg=KEY, highlightthickness=0, width=gs,
-                         height=gs, cursor="sizing")
+                         height=gs, cursor=grip_cursor)
         grip.place(x=w - gs, y=h - gs)
         grip.create_polygon(int(3 * S), gs - int(3 * S),
                             gs - int(3 * S), int(3 * S),
