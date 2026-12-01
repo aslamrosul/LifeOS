@@ -153,9 +153,9 @@ from notify import brain  # noqa: E402
 
 # snippet aktivitas: rincian per tugas (judul jendela)
 snip = brain._focus_snippet()
-if "belum ada kegiatan" in snip:
-    # mesin bersih (mis. runner CI) belum pernah merekam aktivitas
-    print("SKIP  snippet fokus kosong (belum ada riwayat kegiatan) "
+if "belum ada kegiatan" in snip or "NONAKTIF" in snip:
+    # mesin bersih (mis. runner CI) atau OS tanpa perekam fokus Win32
+    print("SKIP  snippet fokus kosong/nonaktif "
           "-> 3 cek isi snippet dilewati")
     ck("snippet tetap wajar (< 3500 karakter)", 0 < len(snip) < 3500, len(snip))
 else:

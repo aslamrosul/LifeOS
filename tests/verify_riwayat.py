@@ -34,6 +34,16 @@ def walk(widget):
     return out
 
 
+from core.vault import get_vault
+
+_vault = get_vault()
+_daily_dir = _vault.folder("daily")
+_daily_dir.mkdir(parents=True, exist_ok=True)
+_seeded_daily = None
+if not list(_daily_dir.glob("*.md")):
+    _seeded_daily = _daily_dir / "2026-12-01.md"
+    _seeded_daily.write_text("# 2026-12-01\n\n- Catatan uji CI\n", encoding="utf-8")
+
 app = A.Assistant()
 try:
     app.set_skin("aplikasi")
@@ -69,6 +79,11 @@ finally:
         app.destroy()
     except Exception:
         pass
+    if _seeded_daily is not None:
+        try:
+            _seeded_daily.unlink()
+        except OSError:
+            pass
 
 print(f"\n{'LULUS' if not FAILS else 'GAGAL'}: {len(FAILS)} gagal")
 if FAILS:

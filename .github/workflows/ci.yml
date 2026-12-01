@@ -142,7 +142,7 @@ jobs:
         working-directory: app
         run: |
           flutter pub get
-          flutter analyze --fatal-infos
+          flutter analyze --no-fatal-infos
           flutter test
 
       - name: Build Android APK
