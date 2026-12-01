@@ -36,11 +36,18 @@ ambil yang kamu butuhkan:
 
 | Berkas | Untuk siapa | Isi |
 |---|---|---|
-| `lifeos.exe` | Windows **tanpa** Python | CLI + daemon + dashboard dalam 1 berkas (~10 MB) |
+| `lifeos.exe` | Windows **tanpa** Python | CLI + daemon + dashboard dalam 1 berkas (~10 MB) — **tanpa kucing** |
 | `lifeos-macos.tar.gz` | macOS (Python 3.10+ sistem) | snapshot source + dashboard, via `install/install.sh` |
 | `lifeos-linux.tar.gz` | Linux (Python 3.10+ sistem) | snapshot source + dashboard, via `install/install.sh` |
 | `SHA256SUMS*.txt` | semua | checksum untuk memastikan unduhan tidak rusak/berubah |
 | `Source code` (zip/tar.gz) | semua | otomatis dibuat GitHub dari tag rilis |
+
+> **Yang mau kucing (asisten desktop) di Windows:** `lifeos.exe` tidak
+> membawanya — Pillow/pystray dan `desk/` sengaja dikecualikan supaya exe
+> tetap kecil, dan `Ctrl+Alt+K` butuh proses asisten. Ambil **`Source code
+> (zip)`**, lalu `install\install.ps1 -Apply -Tasks -AutoStart`. Kalau sudah
+> terlanjur cuma punya exe, `lifeos doctor` baris `Asisten desktop`
+> menjelaskannya apa adanya.
 
 Halaman muka: [`landing/`](landing/) (tema pixel Asya) — deploy ke GitHub
 Pages sekali klik via Actions > "Landing Pages".
@@ -71,7 +78,7 @@ sha256sum -c SHA256SUMS.txt
 | Asisten desktop (overlay) | ✅ diuji penuh | 🔶 lintas platform | 🔶 lintas platform |
 | Ikon tray | ✅ | ✅ | ✅ |
 | Hotkey global `Ctrl+Alt+K` | ✅ `RegisterHotKey` | ⚠️ `pynput` (X11) | ⚠️ `pynput` + izin Accessibility |
-| Suite CI tiap push | seluruh suite (11 suite) | suite lintas platform | suite lintas platform |
+| Suite CI tiap push | seluruh suite (16 suite) | suite lintas platform | suite lintas platform |
 
 Legenda: ✅ diuji penuh · 🔶 kodenya lintas platform, diuji lewat CI pada
 tingkat CLI (butuh mesin Linux/macOS untuk uji GUI) · ⚠️ tergantung izin atau
@@ -190,6 +197,9 @@ Catatan platform:
 # Melihat keadaan
 lifeos status                 # ringkasan hari ini
 lifeos doctor                 # health check
+lifeos assistant start        # nyalakan kucing (pemilik Ctrl+Alt+K)
+lifeos assistant status       # proses + hotkey aktif apa tidak
+lifeos assistant stop         # matikan kucing
 lifeos agents                 # 24 agent AI terpasang
 lifeos agents --all           # termasuk yang belum dipakai
 lifeos sessions               # sesi terbaru semua agent
@@ -220,6 +230,15 @@ lifeos search "logbook"
 lifeos bridge                 # pasang aturan LifeOS ke semua agent
 lifeos bridge status          # agent mana yang sudah terpasang
 lifeos --version              # versi aplikasi
+
+# Pipeline LinkedIn (semi-otomatis — Anda yang menekan publish)
+lifeos linkedin status        # antrean post + bank ide
+lifeos linkedin ideas         # ide berbasis bukti repo
+lifeos linkedin propose       # usulkan 2 post minggu ini + tombol Telegram
+lifeos linkedin approve 3     # setujui (atau tombol ✅ di Telegram)
+lifeos linkedin schedule 3 "selasa jam 9"
+lifeos linkedin publish 3     # salin ke clipboard + buka composer
+lifeos linkedin metrics 3 --impressions 1200 --reactions 40
 
 # Cadangan data (~/.lifeos: DB, tema, skin, ukuran — rahasia tidak ikut)
 lifeos backup                 # zip ke ~/.lifeos-backups
@@ -315,6 +334,45 @@ tampil ↔ sembunyi),
 dan layar pilih karakter (Iron Cat / Bunny) yang digambar penuh oleh kode.
 Panduan lengkap: [`docs/asisten-desktop.md`](docs/asisten-desktop.md).
 
+```powershell
+lifeos assistant start        # nyalakan kucing; hotkey Ctrl+Alt+K ikut hidup
+lifeos assistant status       # proses + apakah jendela "LifeOS Hotkey" ada
+lifeos assistant stop         # matikan (menu tray -> Keluar juga boleh)
+```
+
+`Ctrl+Alt+K` dipegang **oleh proses asisten** (`RegisterHotKey`) — kalau
+asistennya tidak jalan, tak ada yang mendengar tombolnya. `install.ps1 -AutoStart`
+memasang peluncur asisten di Startup supaya kucing nyala lagi setiap login
+(batal dengan `-NoAssistant`).
+
+### 8. Pipeline konten LinkedIn (semi-otomatis)
+
+Siklus mingguan yang **Anda** yang menekan tombol publish:
+
+```
+analyze/scrape → ideas/seed → draft → propose → approve → schedule → publish → metrics
+ (pola struktur)  (bank bukti)  (LLM)   (Telegram)  (Anda)    (bahasa    (clipboard  (angka
+                                                        Indonesia)  + composer)  Anda ketik)
+```
+
+- **Struktur, bukan frasa.** `analyze`/`scrape` hanya menyimpan hook type,
+  jumlah paragraf, list bernomor, dan CTA — kalimat postingan orang tidak
+  pernah masuk ke draf. `scrape` memakai Playwright secara malas (opsional,
+  inti tetap nol dependensi) dan jatuh ke **tempel manual** saat LinkedIn
+  menampilkan login wall.
+- **Bukti, bukan karangan.** Bank ide diimpor dari laporan riset
+  (`lifeos linkedin seed --dir …`: 50 ide + 10 post final), tiap ide bawa
+  `evidence` dari repo aslinya.
+- **`propose` memilih untuk Anda**: ~2 post per minggu dengan rotasi pilar,
+  lalu mengirim tombol Telegram `li_ok:`/`li_no:` — setujui atau tolak dari HP.
+- **Publish tetap di tangan Anda.** `publish` hanya mengisi clipboard dan
+  membuka composer; tidak ada kode yang menekan tombol publish.
+- **Metrik jujur.** Angka yang tidak Anda ketik tetap
+  `DATA NOT PUBLICLY AVAILABLE` — bukan nik, bukan angka tebakan.
+
+CLI: `lifeos linkedin status` (ringkasan), dashboard: tombol **LinkedIn**.
+Suite: `tests/verify_linkedin.py` (lintas platform).
+
 ---
 
 ## Agent bridge
@@ -361,7 +419,8 @@ LifeOS/
 │   ├── tasks.py           tugas, RRULE, bahasa Indonesia
 │   ├── logbook.py         siklus bulanan + PDF + template WA
 │   ├── insights.py        capture & kurasi
-│   └── digest.py          rekap harian
+│   ├── digest.py          rekap harian
+│   └── linkedin.py        pipeline konten LinkedIn (semi-otomatis)
 ├── notify/
 │   └── telegram.py        bot two-way
 ├── web/                   dashboard (tanpa build, tanpa CDN)
@@ -370,6 +429,7 @@ LifeOS/
 │   └── start-assistant.sh     peluncur Linux/macOS (nohup)
 ├── tests/                  suite verifikasi + pemindai rahasia (CI)
 │   ├── verify_cli.py        suite lintas platform (tanpa Tk & Win32)
+│   ├── verify_linkedin.py   pipeline LinkedIn (tanpa Tk & Win32)
 │   └── run_all.py           runner: tag platform any/gui/win32
 ├── docs/asisten-desktop.md panduan asisten desktop
 ├── requirements.txt        Pillow + pystray (asisten) · pyflakes (gerbang CI)
@@ -420,10 +480,11 @@ python -m agents.bridge     # preview jembatan
 
 ## Pengujian
 
-**Sebelas suite verifikasi** (**340 pemeriksaan** lokal, **343 di CI** yang
-juga menjalankan suite hotkey) menutup asisten desktop, skin & tema, layar
+**Enam belas suite verifikasi** (**441 pemeriksaan** lokal) menutup asisten
+desktop, skin & tema, layar
 pilih karakter (termasuk preset ukuran 100/66/33), jendela/input, otak jawaban,
-hotkey, backup/restore, sampai **`verify_cli.py` — suite lintas platform yang
+hotkey, backup/restore, sampai **`verify_cli.py` dan `verify_linkedin.py` —
+suite lintas platform yang
 hanya memakai CLI** (tanpa Tk, tanpa Win32, tanpa display). Runner-nya
 memulihkan `~/.lifeos` (skin/kscale/tema) seperti semula — aman dijalankan
 kapan pun.
@@ -432,7 +493,7 @@ Tiap suite diberi tag platform di `tests/run_all.py`:
 
 | Tag | Arti | Contoh |
 |---|---|---|
-| `any` | jalan di Windows, Linux, macOS | `verify_cli`, `verify_backup`, `verify_brain_ph` |
+| `any` | jalan di Windows, Linux, macOS | `verify_cli`, `verify_backup`, `verify_linkedin` |
 | `gui` | butuh Tk + display nyata | `verify_theme`, `verify_ui`, `verify_round3` |
 | `win32` | butuh API Windows | `verify_hotkey`, `verify_cs_scale`, `verify_charselect` |
 
@@ -471,16 +532,17 @@ tak terlihat oleh kompilasi.
 |---|---|
 | `lifeos` tidak dikenali (Windows) | Terminal baru diperlukan setelah `install.ps1 -Apply -Path` |
 | `lifeos: command not found` (Linux/macOS) | `~/.local/bin` belum di PATH — buka shell baru atau `export PATH="$HOME/.local/bin:$PATH"` |
-| EXE membuka dashboard tapi asisten tidak ada | `lifeos.exe` hanya membawa inti; asisten desktop butuh source + Python (bagian B) |
-| Dashboard tidak terbuka | Port 8130 dipakai proses lain — `lifeos serve --port 8140` |
+| EXE membuka dashboard tapi asisten tidak ada | `lifeos.exe` hanya membawa inti CLI + dashboard; asisten desktop (kucing) butuh source + Python (bagian B). `lifeos doctor` baris `Asisten desktop` menyebut ini apa adanya |
+| Dashboard tidak terbuka | Port 8130 dipakai proses lain — `lifeos serve --port 8140`. Satu daemon per mesin: `serve` kedua keluar sendiri (pakai `--force` bila benar-benar perlu dua) |
 | Telegram diam | `lifeos telegram test`; pastikan chat sudah `/start` ke bot |
 | Deteksi agent kurang | `lifeos scan`; katalog ada di `agents/registry.py` |
 | Log agent tidak masuk vault | `lifeos bridge status` untuk melihat agent mana yang terpasang |
 | Dialog Windows Script Host tiap login (`800A0408` / Invalid character) | BOM di berkas peluncur VBS — `lifeos doctor` cek baris `Launcher VBS`, lalu jalankan ulang `install/install.ps1 -Tasks` |
-| Asisten desktop tidak muncul (Windows) | `wscript desk\start-assistant.vbs`; traceback disimpan di `~/.lifeos/logs/assistant.log` |
-| Asisten desktop tidak muncul (Linux/macOS) | `sh desk/start-assistant.sh`; log di `~/.lifeos/logs/assistant.log`. Kurang paket: `python3-tk`, `Pillow`, `pystray` |
-| `Ctrl+Alt+K` tidak bereaksi (Windows) | `lifeos doctor` → baris `Hotkey Ctrl+Alt+K` harus `ada` |
+| Asisten desktop tidak muncul (Windows) | `lifeos assistant start` (atau `wscript desk\start-assistant.vbs`); traceback di `~/.lifeos/logs/assistant.log`, keluaran di `~/.lifeos/logs/assistant.out` |
+| Asisten desktop tidak muncul (Linux/macOS) | `lifeos assistant start` atau `sh desk/start-assistant.sh`; log di `~/.lifeos/logs/assistant.log`. Kurang paket: `python3-tk`, `Pillow`, `pystray` |
+| `Ctrl+Alt+K` tidak bereaksi (Windows) | `lifeos assistant status` harus `proses ... PID` **dan** `hotkey ... jendela hotkey aktif`. Asisten mati = tak ada yang memegang hotkeynya; `lifeos doctor` baris `Asisten autostart` harus `OK` supaya tetap hidup setelah reboot |
 | `Ctrl+Alt+K` tidak bereaksi (Linux/macOS) | `pip install pynput`; di macOS beri izin Accessibility; di Wayland hotkey global memang sering ditolak — pakai tray |
+| Shift Rodi sudah dicentang off tapi tetap jalan | Tekan **Terapkan** (menyimpan + menyinkronkan scheduler: task nonaktif/dihapus ikut DICOPOT), atau `powershell -File rodi\jam.ps1 -Aksi pasang -Apply`. `rodi.ps1` juga punya rem: ia berhenti kalau `shifts.json` bilang shift yang jendelanya sedang berjalan sudah nonaktif |
 | `tkinter` tidak ditemukan (Linux) | `sudo apt install python3-tk` (Debian/Ubuntu) atau `sudo dnf install python3-tkinter` (Fedora) |
 | Daemon tidak jalan tiap login (Linux/macOS) | `systemctl --user status lifeos` / `launchctl print gui/$UID/com.lifeos.daemon`; ulangi `sh install/install.sh --apply` |
 | Data asisten mau dipindah/dipulihkan | `lifeos backup`, lalu `lifeos restore "<zip>" --yes` (daemon harus mati) |

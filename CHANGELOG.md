@@ -4,6 +4,70 @@ Perubahan penting LifeOS. Format mengikuti
 [Keep a Changelog](https://keepachangelog.com/id/1.1.0/); nomor versi sama
 dengan `APP_VERSION` di `core/config.py`.
 
+## [1.7.0] - 2026-10-06
+
+### Diperbaiki
+
+- **Shift Rodi yang sudah dicentang off tidak lagi jalan sendiri** (tiga lapis):
+  - `jam.ps1 -Aksi pasang -Apply` kini **sinkron penuh**: task nonaktif dan
+    task yatim (shift sudah dihapus dari `shifts.json`) **dicopot** dari Task
+    Scheduler — dulu hanya dilewatkan, sehingga `LifeOS-Rodi` / `LifeOS-Rodi-Pagi`
+    tetap `Ready` dan tetap jalan tiap hari.
+  - Tombol **Terapkan** di laci menyimpan dulu isian laci (`Simpan jam`) sebelum
+    memanggil `jam.ps1`. Dulu centang `aktif` boleh dilepas tanpa tersimpan,
+    sehingga nilai lama yang dipasang.
+  - `rodi.ps1` mengecek `shifts.json` sebelum mulai: semua shift nonaktif, atau
+    jendela yang sedang berjalan nonaktif → berhenti. Rem kedua kalau task lama
+    masih tersangkut.
+  - Tombol `x` (hapus shift) ikut menyinkronkan scheduler, tidak meninggalkan
+    task yatim. `jam.ps1 -Aksi status` memberi peringatan kalau masih ada task
+    yang terpasang padahal shift-nya nonaktif.
+- **`Ctrl+Alt+K` tidak lagi mati diam-diam setelah reboot**: autostart login
+  dulu hanya menyalakan daemon, padahal `RegisterHotKey` dipegang proses asisten.
+  `install.ps1 -AutoStart` kini memasang `Startup\LifeOS-Assistant.vbs`
+  (batalkan dengan `-NoAssistant`), dan `lifeos doctor` punya baris
+  `Asisten autostart`.
+- **`lifeos doctor` tidak lagi menyesatkan di build exe**: `lifeos.exe` memang
+  tidak membawa `desk/assistant.py` (Pillow/pystray dikecualikan), tapi doctor
+  menyarankan `desk/start-assistant.vbs` yang tidak pernah ada di instalasi itu.
+  Baris `Asisten desktop` / `Hotkey Ctrl+Alt+K` kini menyebut build exe apa
+  adanya, dan halaman terakhir wizard setup ikut memberi tahu.
+- **Dua daemon tak lagi hidup berdampingan**: `lifeos serve` kedua keluar
+  sendiri (kunci `~/.lifeos/state/daemon.lock` + cek dashboard hidup). Peluncur
+  lama memang menduplikasi (VBS Startup + scheduled task tiap logon/tiap 30
+  menit) sehingga long-poll Telegram berebut `getUpdates` dan memuntahkan
+  `409 Conflict` terus-menerus. Paksa dengan `lifeos serve --force`.
+
+### Ditambahkan
+
+- **`lifeos assistant start | stop | status`** — menyalakan/mematikan/mengecek
+  asisten desktop tanpa menghafal path. `start` memakai `pythonw.exe` (tanpa
+  jendela konsol), memeriksa prasyarat `tkinter` + Pillow, dan melapor apakah
+  jendela `LifeOS Hotkey` sudah terdaftar. Keluaran proses →
+  `~/.lifeos/logs/assistant.out`.
+- `core.compat.pid_alive()` — cek proses hidup di Windows tanpa risiko
+  membunuhnya (`os.kill(pid, 0)` di Windows justru = `TerminateProcess`).
+- Build exe sadar diri: `core.compat.IS_FROZEN` dipakai `launcher_hint()` dan
+  wizard supaya tidak menjanjikan kucing pada instalasi yang tak membawanya.
+
+- **Pipeline konten LinkedIn semi-otomatis** (`lifeos linkedin`):
+  - `analyze`/`scrape` — simpan **struktur** postingan lain (hook, paragraf,
+    list, CTA); frasa tidak pernah disalin. `scrape` memakai Playwright secara
+    malas (opsional) dan jatuh ke tempel manual saat kena login wall.
+  - `ideas`/`seed` — bank ide berbasis bukti repo; `seed --dir` mengimpor
+    50 ide + 10 post final dari laporan riset.
+  - `draft` — draf dari ide lewat rantai model `notify/brain.py`.
+  - `propose` — usulkan ~2 post/minggu (rotasi pilar) + tombol Telegram
+    `li_ok:`/`li_no:` untuk approve/reject.
+  - `schedule` → `publish` (isi clipboard + buka composer; **Anda** yang
+    menekan publish) → `published` → `metrics`.
+  - Metrik yang tidak diketik pengguna tetap `DATA NOT PUBLICLY AVAILABLE`.
+- **Panel LinkedIn di dashboard** (`/api/linkedin` + tombol nav): antrean post,
+  bank ide, pola struktur, jadwal, dan pencatatan metrik dari browser.
+- Tabel `li_patterns`, `li_ideas`, `li_posts` di `core/db.py` (tanpa bump
+  skema — `CREATE TABLE IF NOT EXISTS`).
+- Suite baru `verify_linkedin.py` (lintas platform, ~45 cek).
+
 ## [1.6.1] - 2026-10-02
 
 ### Diperbaiki

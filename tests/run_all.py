@@ -61,6 +61,7 @@ SUITES = [
     ("verify_telegram_memory.py", False, "any"),
     ("verify_backup.py", False, "any"),
     ("verify_cli.py", False, "any"),
+    ("verify_linkedin.py", False, "any"),
     ("verify_hotkey.py", True, "win32"),
 ]
 

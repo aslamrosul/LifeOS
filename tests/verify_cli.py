@@ -80,9 +80,69 @@ ck("doctor melaporkan sistem operasi", "Sistem operasi" in out,
    [ln for ln in out.splitlines() if "operasi" in ln])
 ck("doctor cek daemon + asisten + hotkey",
    all(s in out for s in ("Daemon (dashboard)", "Asisten desktop",
+                          "Asisten autostart",
                           "Hotkey Ctrl+Alt+K")),
    [ln for ln in out.splitlines() if any(
        k in ln for k in ("Asisten", "Hotkey", "Daemon"))])
+
+# ---- 2b. asisten desktop: status + penjaga satu-daemon ---------------------
+code, out = run("assistant", "status")
+ck("lifeos assistant status keluar 0/1", code in (0, 1), out[-300:])
+ck("assistant status melaporkan proses + hotkey",
+   "proses" in out and "hotkey" in out, out[:300])
+
+import lifeos as _cli                        # noqa: E402  (modul, bukan CLI)
+from core import compat as _compat           # noqa: E402
+
+_lock_bak = _cli._daemon_lockfile
+_cli._daemon_lockfile = lambda: T / "daemon.lock"     # jangan sentuh home asli
+try:
+    _cli._daemon_lockfile().write_text("", encoding="utf-8")
+    alasan = _cli._daemon_already_running("127.0.0.1", 59999)
+    ck("penjaga daemon: kunci kosong = boleh jalan", alasan == "", alasan)
+
+    dead = subprocess.Popen([PY, "-c", "pass"])
+    dead.wait(timeout=60)
+    _cli._daemon_lockfile().write_text(str(dead.pid), encoding="utf-8")
+    alasan = _cli._daemon_already_running("127.0.0.1", 59999)
+    ck("penjaga daemon: kunci berisi PID mati diabaikan", alasan == "", alasan)
+    ck("pid_alive: proses mati terbaca mati", not _compat.pid_alive(dead.pid),
+       dead.pid)
+
+    live = subprocess.Popen([PY, "-c", "import time; time.sleep(60)"])
+    try:
+        _cli._daemon_lockfile().write_text(str(live.pid), encoding="utf-8")
+        alasan = _cli._daemon_already_running("127.0.0.1", 59999)
+        ck("penjaga daemon: PID hidup menahan daemon kedua",
+           f"PID {live.pid}" in alasan, alasan)
+        ck("pid_alive: proses hidup terbaca hidup",
+           _compat.pid_alive(live.pid), live.pid)
+    finally:
+        live.kill()
+        live.wait(timeout=60)
+
+    # Kejujuran build exe: lifeos.exe tak pernah membawa desk/assistant.py,
+    # jadi hint tak boleh menyuruh user membuka berkas yang tak ada.
+    _bak_frozen, _bak_rp = _compat.IS_FROZEN, _compat.running_pids
+    _compat.IS_FROZEN = True
+    _compat.running_pids = lambda *a, **k: []     # proses boleh jalan di mesin uji
+    try:
+        ck("launcher_hint jujur di build exe",
+           "build exe" in _compat.launcher_hint("assistant"),
+           _compat.launcher_hint("assistant"))
+        ok, note = _cli._assistant_status()
+        ck("asisten di build exe: pesan menyebut build exe",
+           (not ok) and "build exe" in note, note)
+        ck("asisten di build exe tak menyarankan berkas hilang",
+           "start-assistant.vbs" not in note, note)
+    finally:
+        _compat.IS_FROZEN, _compat.running_pids = _bak_frozen, _bak_rp
+finally:
+    _cli._daemon_lockfile = _lock_bak
+    try:
+        _cli._daemon_lockfile().unlink()
+    except OSError:
+        pass
 
 # ---- 3. status (teks & JSON) ----------------------------------------------
 code, out = run("status")

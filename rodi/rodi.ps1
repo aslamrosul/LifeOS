@@ -51,6 +51,40 @@ function PastDeadline() {
     return ($h -ge 0 -and $h -lt 6)   # shift malam: lewat tengah malam -> berhenti
 }
 
+function Test-ShiftBolehJalan() {
+    # Rem KEDUA terhadap "jadwal sudah dimatikan tapi tetap jalan".
+    # Task Scheduler kadang masih menyimpan task lama (centang 'aktif' dilepas
+    # atau shift dihapus tanpa -Aksi pasang -Apply). scheduler tak membaca
+    # shifts.json, jadi dicek di sini sebelum satu putaran pun dimulai.
+    $ShiftsFile = Join-Path $RodiDir "shifts.json"
+    if (-not (Test-Path $ShiftsFile)) { return $true }
+    try {
+        $cfg = Get-Content $ShiftsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        $shifts = @($cfg.shifts)
+    } catch { return $true }              # config rusak: jangan blok diam-diam
+    if (-not $shifts) { return $true }
+    if (-not @($shifts | Where-Object { $_.aktif })) {
+        Say "Semua shift nonaktif di shifts.json - berhenti."
+        return $false
+    }
+    $now = Get-Date
+    $nowMin = $now.Hour * 60 + $now.Minute
+    foreach ($sh in $shifts) {
+        if ($sh.jam -notmatch '^([01]?\d|2[0-3]):([0-5]\d)$') { continue }
+        $mulai = [int]$Matches[1] * 60 + [int]$Matches[2]
+        $akhir = if ([int]$sh.berhentiJam -eq 0) { 1440 } else { [int]$sh.berhentiJam * 60 }
+        if ($nowMin -ge $mulai -and $nowMin -lt $akhir) {
+            if (-not $sh.aktif) {
+                Say "Shift '$($sh.nama)' nonaktif tetapi task lama masih memanggil rodi - berhenti."
+                Say "(jalankan rodi\jam.ps1 -Aksi pasang -Apply / tombol Terapkan untuk mencopot task)"
+                return $false
+            }
+            return $true                   # jendela aktif: boleh jalan
+        }
+    }
+    return $true                           # di luar semua jendela: biarkan
+}
+
 function Get-NextItem() {
     $lines = Get-Content $QueueFile -Encoding UTF8
     for ($i = 0; $i -lt $lines.Count; $i++) {
@@ -88,6 +122,7 @@ Say "Repo   : $Repo"
 Say "Waktu  : $(Get-Date -Format 'HH:mm')"
 if ((PastDeadline) -and (-not $DryRun)) { Say "Sudah lewat jam $StopLabel - berhenti."; exit 0 }
 if (Test-Path $StopFile) { Say "Berkas STOP ada - berhenti."; exit 0 }
+if (-not (Test-ShiftBolehJalan)) { exit 0 }
 if (-not (Test-Path $QueueFile)) { Say "queue.md tidak ada - berhenti."; exit 1 }
 try { opencode --version 2>&1 | Out-Null } catch { Say "opencode tidak di PATH - berhenti."; exit 1 }
 

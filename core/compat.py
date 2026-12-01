@@ -10,6 +10,7 @@ macOS juga, jadi setiap pemanggilan yang bergantung OS melewati modul ini:
     core.compat.open_path(p)    -> startfile (Win) / open (mac) / xdg-open
     core.compat.find_browser()  -> Chrome/Edge/Chromium headless lintas OS
     core.compat.running_pids()  -> PID proses: CIM (Win) / pgrep (POSIX)
+    core.compat.pid_alive(pid)  -> PID masih hidup? (tanpa risiko bunuh proses)
 
 Aturan main: tidak ada fungsi di sini yang boleh melempar exception — gagal
 berarti nilai aman ("", [], False), karena pemanggilnya cuma ingin melapor,
@@ -32,6 +33,10 @@ PLATFORM_NAME = {
     "darwin": "macOS",
     "linux": "Linux",
 }.get(sys.platform, sys.platform)
+# PyInstaller menyetel sys.frozen — dipakai untuk membedakan instalasi source
+# (python lifeos.py ...) dengan build exe (lifeos.exe) yang TIDAK membawa
+# asisten desktop (lihat install/build-exe.ps1).
+IS_FROZEN = bool(getattr(sys, "frozen", False))
 
 
 def no_console() -> dict:
@@ -129,10 +134,59 @@ def running_pids(needle: str, timeout: float = 25.0) -> list[int]:
         return []
 
 
+def pid_alive(pid: int) -> bool:
+    """PID ini masih hidup? Aman dipanggil untuk PID milik proses lain.
+
+    JANGAN pakai ``os.kill(pid, 0)`` di Windows: di sana sinyal selain
+    CTRL_C/CTRL_BREAK diterjemahkan jadi ``TerminateProcess`` — bukan ngecek,
+    tapi membunuh. Windows pakai OpenProcess + GetExitCodeProcess (SINCHRONIZE
+    saja, tanpa hak terminate), POSIX pakai os.kill(pid, 0) yang memang aman.
+    """
+    if pid <= 0:
+        return False
+    try:
+        if IS_WIN:
+            import ctypes
+
+            k32 = ctypes.windll.kernel32
+            # GetExitCodeProcess minta PROCESS_QUERY_[LIMITED_]INFORMATION;
+            # SYNCHRONIZE saja membuatnya gagal dan proses hidup terbaca mati.
+            PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+            SYNCHRONIZE = 0x00100000
+            STILL_ACTIVE = 259
+            access = PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE
+            handle = k32.OpenProcess(access, False, pid)
+            if not handle:
+                return False                       # tak ada / akses ditolak
+            code = ctypes.c_ulong()
+            ok = k32.GetExitCodeProcess(handle, ctypes.byref(code))
+            k32.CloseHandle(handle)
+            return bool(ok) and code.value == STILL_ACTIVE
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True                                # ada, beda user
+    except Exception:
+        return False
+
+
 def launcher_hint(kind: str = "assistant") -> str:
-    """Cara menjalankan ulang sesuatu — teks bantuan yang mengikuti platform."""
+    """Cara menjalankan ulang sesuatu — teks bantuan yang mengikuti platform.
+
+    Build exe (``IS_FROZEN``) tidak membawa ``desk/`` sama sekali — asisten
+    desktop, pystray, dan Pillow sengaja dikecualikan (install/build-exe.ps1).
+    Karena itu hint-nya harus jujur: menyuruh user membuka berkas yang tidak
+    pernah ada di instalasinya hanya membingungkan.
+    """
     if kind == "assistant":
+        if IS_FROZEN:
+            return ("tidak termasuk di build exe — unduh `Source code (zip)` "
+                    "lalu `install\\install.ps1 -Apply`")
         return "desk/start-assistant.vbs" if IS_WIN else "desk/start-assistant.sh"
+    if IS_FROZEN:
+        return "install/install.ps1 (dari Source code (zip))"
     return "install/install.ps1" if IS_WIN else "install/install.sh"
 
 

@@ -290,7 +290,8 @@ def build_gui(start_visible, ping=False):
             aktif = tk.BooleanVar(value=bool(sh.get("aktif", True)))
             tip(style(tk.Checkbutton(top, text="aktif", variable=aktif,
                                      selectcolor=BG, activebackground=BG)),
-                "Centang = shift ikut scheduler. Lepas = dilewati.").pack(side="right")
+                "Centang = shift ikut scheduler. Lepas = scheduler-nya dicopot "
+                "(tekan Simpan jam dulu, baru Terapkan).").pack(side="right")
             mid = style(tk.Frame(fr))
             mid.pack(fill="x")
             style(tk.Label(mid, text="mulai", font=("Segoe UI", 8))).pack(side="left")
@@ -320,6 +321,11 @@ def build_gui(start_visible, ping=False):
                 save_shifts(shifts2)
                 log("shift '%s' dihapus." % nama)
                 refresh()
+                # Sinkronkan scheduler SEKARANG juga: kalau dibiarkan, task
+                # 'LifeOS-Rodi-<nama>' tetap Ready dan jalan tiap harinya
+                # walau shift-nya sudah tak ada di shifts.json.
+                log("sinkron scheduler (copot task shift '%s')..." % nama)
+                async_run("-Aksi", "pasang", "-Apply")
 
             tip(style(tk.Button(mid, text="x", font=("Segoe UI", 8), fg="#f7768e",
                                  command=hapus, width=2)),
@@ -330,6 +336,7 @@ def build_gui(start_visible, ping=False):
                                   "frame": fr})
 
     def simpan():
+        """Tulis semua baris laci ke shifts.json. True = tersimpan."""
         baru = []
         try:
             lama = {s["nama"]: s for s in load_shifts()}
@@ -346,15 +353,15 @@ def build_gui(start_visible, ping=False):
             if not valid_time(mulai):
                 messagebox.showerror("Jam salah",
                                      "'%s': mulai harus HH:MM." % r["nama"])
-                return
+                return False
             if bh < 0:
                 messagebox.showerror("Jam salah",
                                      "'%s': berhenti harus HH:00 (00:00 = tengah malam)." % r["nama"])
-                return
+                return False
             if not 0 <= maks <= 12:
                 messagebox.showerror("Jam salah",
                                      "'%s': maks 0-12 jam (0 = tanpa batas)." % r["nama"])
-                return
+                return False
             baru.append({"nama": r["nama"], "task": r["task"], "jam": mulai,
                          "batasJam": maks, "berhentiJam": bh,
                          "aktif": bool(r["aktif"].get()),
@@ -362,6 +369,7 @@ def build_gui(start_visible, ping=False):
         save_shifts(baru)
         log("tersimpan %s." % dt.datetime.now().strftime("%H:%M:%S"))
         refresh()
+        return True
 
     btns = style(tk.Frame(root))
     btns.pack(fill="x", padx=10, pady=4)
@@ -377,10 +385,20 @@ def build_gui(start_visible, ping=False):
             root.after(0, lambda: log("[rc=%d]\n%s" % (rc, out[-1500:])))
         threading.Thread(target=kerja, daemon=True).start()
 
+    def terapkan():
+        # Simpan DULU: centang 'aktif' & jam yang baru diedit harus masuk
+        # shifts.json sebelum jam.ps1 membacanya. Tanpa ini, user mencentang
+        # off lalu Terapkan — tapi yang dipasang nilai lama (masih aktif).
+        if not simpan():
+            return
+        async_run("-Aksi", "pasang", "-Apply")
+
     tombol("Simpan jam", simpan,
             "Simpan semua jam di atas ke shifts.json (belum pasang scheduler).").pack(side="left")
-    tombol("Terapkan", lambda: async_run("-Aksi", "pasang", "-Apply"),
-            "Pasang scheduler Windows sesuai shifts.json (butuh sekali tiap ubah jam).").pack(side="left")
+    tombol("Terapkan", terapkan,
+            "Simpan lalu pasang scheduler sesuai shifts.json: shift aktif "
+            "dipasang, shift nonaktif/dihapus DICOPOT. Sekali tiap ubah jam "
+            "atau centang aktif.").pack(side="left")
     tombol("Status", lambda: async_run(),
             "Tampilkan kondisi shift, scheduler, antrean, dan log terakhir di kotak bawah.").pack(side="left")
 

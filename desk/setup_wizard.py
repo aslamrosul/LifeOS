@@ -29,6 +29,7 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import quote as _urlquote
 
+from core.compat import IS_FROZEN
 from core.config import config
 from core.log import get_logger
 
@@ -58,6 +59,23 @@ SHORTCUTS = [
     ("Ctrl+Alt+K", "tampil/sembunyi asisten (Windows; POSIX butuh pynput)"),
     ("Enter", "kirim chat asisten"),
 ]
+
+
+def shortcuts() -> list[tuple[str, str]]:
+    """Daftar shortcut yang jujur untuk build yang sedang berjalan.
+
+    ``lifeos.exe`` sengaja tidak membawa ``desk/assistant.py`` (Pillow/pystray
+    dikecualikan, lihat install/build-exe.ps1). Menjanjikan Ctrl+Alt+K di
+    layar pengguna yang cuma punya exe membuat mereka mencari kucing yang
+    tak pernah ada di instalasinya — jadi ganti dengan asal-usulnya.
+    """
+    if not IS_FROZEN:
+        return SHORTCUTS
+    return [
+        (k, ("tak ada di build exe — asisten desktop butuh `Source code (zip)` "
+             "+ Python (install\\install.ps1)" if k == "Ctrl+Alt+K" else v))
+        for k, v in SHORTCUTS
+    ]
 
 
 # ------------------------------------------------- obsidian (opsional) --- #
@@ -302,7 +320,7 @@ def run_terminal() -> int:
     print("  Tutorial singkat:")
     for title, desc, _hash, tip in TUTORIAL:
         print(f"    {title}: {desc} -> {tip}")
-    print("  Shortcut: " + ", ".join(f"{k} = {v}" for k, v in SHORTCUTS))
+    print("  Shortcut: " + ", ".join(f"{k} = {v}" for k, v in shortcuts()))
     print()
     rep = apply_setup(vault, use_tele, token, chat, use_obsidian=use_obs)
     if rep["errors"]:
@@ -593,7 +611,7 @@ def run_gui() -> bool:
                       command=lambda h=hsh: _open_panel(h)).pack(side=tk.LEFT)
             lbl(row, f"  {name}: {desc} Coba: {tip}").pack(side=tk.LEFT)
         lbl(body, "Shortcut: " + "  ·  ".join(
-            f"{k} = {v}" for k, v in SHORTCUTS)).pack(pady=(10, 0))
+            f"{k} = {v}" for k, v in shortcuts())).pack(pady=(10, 0))
 
     def page_finish():
         title.configure(text="Langkah 5/5 — Siap!")
@@ -606,6 +624,12 @@ def run_gui() -> bool:
                   f"dashboard terbuka di browser. "
                   f"Jendela hitam (console) = mesinnya; jangan ditutup "
                   f"selama memakai LifeOS.").pack()
+        if IS_FROZEN:
+            lbl(body, "\nBuild exe ini hanya CLI + dashboard. Kucing "
+                      "(asisten desktop) TIDAK ikut terpaket — kalau mau "
+                      "kucing & Ctrl+Alt+K, unduh `Source code (zip)` dari "
+                      "halaman Release lalu jalankan install\\install.ps1 "
+                      "-Apply.").pack()
 
     pages = [page_welcome, page_vault, page_telegram, page_tutorial,
              page_finish]

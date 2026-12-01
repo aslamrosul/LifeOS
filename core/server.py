@@ -481,6 +481,124 @@ def _logbook_plan(req: ApiRequest) -> dict:
     return {"created": len(created), "tasks": created}
 
 
+# -------------------------------- linkedin ---------------------------------- #
+@route("GET", "/api/linkedin")
+def _linkedin(req: ApiRequest) -> dict:
+    """Ringkasan panel LinkedIn: status, antrean post, bank ide, pola."""
+    from modules.linkedin import list_ideas, list_patterns, list_posts, status_summary
+
+    return {
+        "status": status_summary(),
+        "posts": list_posts(status=str(req.q("status", "all")),
+                            limit=max(1, req.q_int("limit", 50))),
+        "ideas": list_ideas(status=str(req.q("ideas", "new")),
+                            limit=max(1, req.q_int("ideas_limit", 20))),
+        "patterns": list_patterns(limit=max(1, req.q_int("patterns_limit", 10))),
+    }
+
+
+@route("POST", "/api/linkedin/propose")
+def _linkedin_propose(req: ApiRequest) -> dict:
+    from modules.linkedin import propose
+
+    try:
+        picked = propose(count=max(1, int(req.b("count", 2) or 2)),
+                         notify=bool(req.b("notify", True)))
+    except ValueError as exc:
+        return {"error": str(exc), "_http": 400}
+    return {"posts": picked}
+
+
+@route("POST", "/api/linkedin/{post_id}/approve")
+def _linkedin_approve(req: ApiRequest, post_id: str) -> dict:
+    from modules.linkedin import approve
+
+    try:
+        return {"post": approve(int(post_id))}
+    except ValueError as exc:
+        return {"error": str(exc), "_http": 400}
+
+
+@route("POST", "/api/linkedin/{post_id}/reject")
+def _linkedin_reject(req: ApiRequest, post_id: str) -> dict:
+    from modules.linkedin import reject
+
+    try:
+        return {"post": reject(int(post_id))}
+    except ValueError as exc:
+        return {"error": str(exc), "_http": 400}
+
+
+@route("POST", "/api/linkedin/{post_id}/schedule")
+def _linkedin_schedule(req: ApiRequest, post_id: str) -> dict:
+    from modules.linkedin import schedule
+
+    when = str(req.b("when", "")).strip()
+    if not when:
+        return {"error": "waktu kosong", "_http": 400}
+    try:
+        return {"post": schedule(int(post_id), when)}
+    except ValueError as exc:
+        return {"error": str(exc), "_http": 400}
+
+
+@route("POST", "/api/linkedin/{post_id}/publish")
+def _linkedin_publish(req: ApiRequest, post_id: str) -> dict:
+    """Semi-otomatis: isi clipboard + buka composer LinkedIn di mesin ini."""
+    from modules.linkedin import publish
+
+    try:
+        result = publish(int(post_id), open_browser=bool(req.b("browser", True)),
+                         url=str(req.b("url", "")))
+    except ValueError as exc:
+        return {"error": str(exc), "_http": 400}
+    return {"post": result, "copied": result.pop("_copied", False),
+            "browser": result.pop("_browser", False)}
+
+
+@route("POST", "/api/linkedin/{post_id}/published")
+def _linkedin_published(req: ApiRequest, post_id: str) -> dict:
+    """Catat post sudah tayang (+ URL opsional)."""
+    from modules.linkedin import mark_published
+
+    try:
+        return {"post": mark_published(int(post_id),
+                                       url=str(req.b("url", "")))}
+    except ValueError as exc:
+        return {"error": str(exc), "_http": 400}
+
+
+@route("POST", "/api/linkedin/{post_id}/metrics")
+def _linkedin_metrics(req: ApiRequest, post_id: str) -> dict:
+    from modules.linkedin import record_metrics
+
+    allowed = ("impressions", "reactions", "comments", "reposts",
+               "profile_views", "link_clicks")
+    given = {k: req.b(k) for k in allowed if req.b(k) not in (None, "")}
+    if not given:
+        return {"error": "tidak ada metrik yang dikirim", "_http": 400}
+    try:
+        return {"post": record_metrics(int(post_id), **given)}
+    except (ValueError, TypeError) as exc:
+        return {"error": str(exc), "_http": 400}
+
+
+@route("POST", "/api/linkedin/analyze")
+def _linkedin_analyze(req: ApiRequest) -> dict:
+    """Simpan pola struktur dari teks tempel (bukan scraping)."""
+    from modules.linkedin import analyze_text
+
+    text = str(req.b("text", "")).strip()
+    if not text:
+        return {"error": "teks kosong", "_http": 400}
+    try:
+        saved = analyze_text(text, url=str(req.b("url", "")),
+                             source=str(req.b("source", "dashboard")))
+    except ValueError as exc:
+        return {"error": str(exc), "_http": 400}
+    return {"pattern": saved}
+
+
 # --------------------------------- activity --------------------------------- #
 @route("GET", "/api/activity")
 def _activity(req: ApiRequest) -> dict:

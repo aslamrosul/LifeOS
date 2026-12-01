@@ -102,6 +102,16 @@ function Queue-Counts() {
     return @{ Buka = $buka; Selesai = $selesai; Gagal = $gagal }
 }
 
+function Get-InstalledRodiTasks() {
+    # Task Rodi yang benar-benar terpasang di Task Scheduler (prefix LifeOS-Rodi).
+    # Dipakai Sync-Tasks untuk MENCOPOT task yang sudah tak berhak jalan —
+    # tanpa ini, mencentang 'aktif' = off tidak pernah mematikan scheduler.
+    try {
+        return @(Get-ScheduledTask -TaskName "LifeOS-Rodi*" -ErrorAction SilentlyContinue |
+                 ForEach-Object { ($_.TaskName -split '\\')[-1] })
+    } catch { return @() }
+}
+
 function Show-Status() {
     $shifts = Get-Shifts
     $now = Get-Date
@@ -125,6 +135,15 @@ function Show-Status() {
             if ($shifts[$a].aktif -and $shifts[$b].aktif -and $wa.Mulai -lt $wb.Akhir -and $wb.Mulai -lt $wa.Akhir) {
                 Say ("! PERINGATAN: shift {0} dan {1} tumpang tindih." -f $shifts[$a].nama, $shifts[$b].nama)
             }
+        }
+    }
+    # Task yatim: masih terpasang padahal shift-nya nonaktif atau sudah dihapus.
+    # Ini penyebab "sudah kucentang off tapi jadwalnya tetap jalan".
+    $harusAktif = @($shifts | Where-Object { $_.aktif } | ForEach-Object { $_.task })
+    foreach ($n in (Get-InstalledRodiTasks | Sort-Object -Unique)) {
+        if ($harusAktif -notcontains $n) {
+            Say "! PERINGATAN: task '$n' masih TERPASANG tapi shift-nya nonaktif/hapus."
+            Say "             Jalankan '-Aksi pasang -Apply' (tombol Terapkan) untuk mencopotnya."
         }
     }
     # Shift berikut.
@@ -151,9 +170,12 @@ function Show-Status() {
 
 function Sync-Tasks($copot) {
     $shifts = Get-Shifts
+    # Daftar task yang BENAR-BENAR ada di Task Scheduler sekarang.
+    $terpasang = Get-InstalledRodiTasks
     if ($copot) {
-        $names = @($shifts | ForEach-Object { $_.task }) + @("LifeOS-Rodi", "LifeOS-Rodi-Pagi")
-        $names = $names | Sort-Object -Unique
+        $names = @($shifts | ForEach-Object { $_.task }) +
+                 @("LifeOS-Rodi", "LifeOS-Rodi-Pagi") + @($terpasang)
+        $names = $names | Where-Object { $_ } | Sort-Object -Unique
         foreach ($n in $names) {
             if (-not $Apply) { Say "- akan mencopot task '$n' (tambah -Apply)" }
             else {
@@ -163,8 +185,10 @@ function Sync-Tasks($copot) {
         }
         return
     }
+    $harus = @()
     foreach ($sh in $shifts) {
         if (-not $sh.aktif) { Say "- lewati $($sh.nama) (nonaktif)"; continue }
+        $harus += $sh.task
         $mode = if ($sh.otonom) { "otonom" } else { "antrean" }
         $maksTxt = if ([int]$sh.batasJam -le 0) { "tanpa batas" } else { "maks $([int]$sh.batasJam) jam" }
         $extra = (Stop-Extra $sh)
@@ -183,6 +207,22 @@ function Sync-Tasks($copot) {
         Register-ScheduledTask -TaskName $sh.task -Action $act -Trigger $trg `
             -Settings $set -Description "LifeOS Rodi: antrean opencode headless" -Force | Out-Null
         Say ("+ task '{0}' terpasang (harian {1})." -f $sh.task, $sh.jam)
+    }
+
+    # --- sinkron: copot task yang tak lagi berhak jalan ---------------------
+    # Tanpa bagian ini, men-offkan centang 'aktif' atau menghapus shift hanya
+    # melewatkan pemasangan — task lama tetap Ready di Task Scheduler dan
+    # tetap jalan tiap harinya (perilaku lama yang membingungkan user).
+    $kandidat = @($terpasang) + @($shifts | ForEach-Object { $_.task }) +
+                @("LifeOS-Rodi", "LifeOS-Rodi-Pagi")
+    foreach ($n in ($kandidat | Where-Object { $_ } | Sort-Object -Unique)) {
+        if ($harus -contains $n) { continue }
+        if (-not $Apply) {
+            Say "- akan copot task '$n' (shift nonaktif/dihapus) (tambah -Apply)"
+            continue
+        }
+        Unregister-ScheduledTask -TaskName $n -Confirm:$false -ErrorAction SilentlyContinue
+        Say "- task '$n' dicopot (tak ada di daftar shift aktif)."
     }
 }
 
@@ -205,7 +245,7 @@ function Remove-Shift() {
     $sisa = @($shifts | Where-Object { $_.nama -ne $Nama })
     if ($sisa.Count -eq $shifts.Count) { Say "Shift '$Nama' tidak ada."; exit 2 }
     Save-Shifts $sisa
-    Say "- shift '$Nama' dihapus dari config. Task scheduler-nya copot via '-Aksi copot -Apply' bila perlu."
+    Say "- shift '$Nama' dihapus dari config. Tekan 'Terapkan' di laci (-Aksi pasang -Apply) untuk mencopot task scheduler-nya."
 }
 
 function Launch-Rodi($stopHour, $maxIter, $extra) {

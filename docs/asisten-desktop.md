@@ -20,8 +20,17 @@ python -m pip install -r requirements.txt
 
 ## Menjalankan
 
+> Build exe (`lifeos.exe`) **tidak membawa asisten ini** — Pillow/pystray dan
+> folder `desk/` dikecualikan saat build (lihat `install/build-exe.ps1`), jadi
+> `Ctrl+Alt+K` mustahil ada di sana. Asisten hanya ada di instalasi source.
+
 ```powershell
-# cara resmi (tanpa jendela konsol)
+# cara resmi — satu perintah, sekalian lapor hotkeynya
+lifeos assistant start
+lifeos assistant status         # proses + jendela "LifeOS Hotkey"
+lifeos assistant stop
+
+# alternatif tanpa jendela konsol
 wscript "D:\01_Development\LifeOS\desk\start-assistant.vbs"
 
 # atau langsung, dengan pilihan skin & ukuran jendela
@@ -41,11 +50,13 @@ Prasyarat asisten di luar Windows: `Pillow`, `pystray`, `tkinter`
 (`sudo apt install python3-tk python3-pil`), dan `pynput` bila ingin hotkey
 global. Tanpa pynput asisten tetap hidup — hanya bukanya lewat tray.
 
-Autostart login **hanya untuk daemon** (dashboard + pengingat + Telegram):
-Windows lewat scheduled task `LifeOS` + `%APPDATA%\...\Startup\LifeOS.vbs`,
-Linux/macOS lewat `sh install/install.sh --apply`
-(systemd --user / launchd). Asisten desktop sengaja dimulai manual — ia proses
-GUI, jadi dia yang menentukan kapan layar dipakai.
+Autostart login: **daemon** (dashboard + pengingat + Telegram) lewat scheduled
+task `LifeOS` + `%APPDATA%\...\Startup\LifeOS.vbs`; **asisten desktop** lewat
+`%APPDATA%\...\Startup\LifeOS-Assistant.vbs` — keduanya dipasang oleh
+`install/install.ps1 -Apply -AutoStart` (asisten dibatalkan dengan
+`-NoAssistant`). Tanpa peluncur asisten itu, `Ctrl+Alt+K` mati setelah reboot
+karena `RegisterHotKey` dipegang proses asisten, bukan daemon. Di Linux/macOS
+asisten tetap manual (`lifeos assistant start` / `sh desk/start-assistant.sh`).
 
 Selesai pakai **menu tray → Keluar**. `✕` dan `–` di jendela hanya
 *menyembunyikan*; proses tetap hidup supaya bisa dipanggil lagi lewat ikon tray
@@ -173,9 +184,10 @@ Pemeriksaan yang menyentuh asisten:
 | Item | Arti |
 |---|---|
 | `Daemon (dashboard)` | `GET http://127.0.0.1:8130/` dijawab |
-| `Asisten desktop` | PID proses `assistant.py` (WMI) |
+| `Asisten desktop` | PID proses `assistant.py` (WMI); kalau mati, catatannya menyebut cara menyalakan (`lifeos assistant start`) |
+| `Asisten autostart` | `Startup\LifeOS-Assistant.vbs` ada & bebas BOM — tanpa ini kucing tak nyala lagi setelah reboot |
 | `Hotkey Ctrl+Alt+K` | jendela "LifeOS Hotkey" ada — jendela hanya dibuat kalau `RegisterHotKey` **sukses**, jadi ini bukti terdaftar tanpa perlu menekan tombolnya |
-| `Launcher VBS` | `lifeos-daemon.vbs` & `Startup\LifeOS.vbs` bebas BOM |
+| `Launcher VBS` | `lifeos-daemon.vbs`, `lifeos-assistant.vbs` & pasangan di Startup bebas BOM |
 
 ### Log crash
 
@@ -197,9 +209,10 @@ dialog Windows Script Host muncul tiap login. Penyebabnya penulisan
 (`UTF8Encoding $false`) dan `doctor` memeriksanya. Kalau muncul lagi:
 
 ```powershell
-# hapus BOM pada dua berkas peluncur
-foreach ($f in "$pwd\lifeos-daemon.vbs",
-  "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\LifeOS.vbs") {
+# hapus BOM pada peluncur daemon + asisten (repo dan Startup)
+foreach ($f in "$pwd\lifeos-daemon.vbs", "$pwd\lifeos-assistant.vbs",
+  "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\LifeOS.vbs",
+  "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\LifeOS-Assistant.vbs") {
   if (Test-Path $f) {
     $b = [IO.File]::ReadAllBytes($f)
     if ($b[0] -eq 0xEF) { [IO.File]::WriteAllBytes($f, $b[3..($b.Length-1)]) }

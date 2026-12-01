@@ -47,6 +47,13 @@ powershell -ExecutionPolicy Bypass -File rodi\jam.ps1 -Aksi lanjut
 
 Konfigurasi: `rodi/shifts.json`. `install-rodi.ps1` hanya teruskan ke `jam.ps1`.
 
+`-Aksi pasang -Apply` (tombol **Terapkan** di laci) = **sinkron penuh**, bukan
+cuma tambah: shift `aktif` dipasang, shift nonaktif **dicopot** dari Task
+Scheduler, dan task yatim (shift yang sudah dihapus dari `shifts.json`) ikut
+dibersihkan. Mencentang `aktif` / melepasnya tidak mematikan apa pun sampai
+perintah ini dijalankan — dan `rodi.ps1` sendiri ikut mengecek `shifts.json`
+sebelum jalan, sebagai rem kedua.
+
 ## Laci UI (drawer)
 
 Jendela kecil di tepi kanan layar: ubah jam shift, tekan tombol,
@@ -59,7 +66,8 @@ python rodi\drawer.py          # mulai tersembunyi, panggil via Ctrl+Alt+R
 
 Atau klik 2x `rodi\drawer.vbs` (tanpa jendela console).
 Isi laci: daftar shift (jam mulai/berhenti/maks + centang aktif +
-tombol Simpan), tombol Terapkan/Status/Jeda/Lanjut, tambah shift baru,
+tombol Simpan jam), tombol Terapkan (simpan + sinkron scheduler),
+Status/Jeda/Lanjut, tambah shift baru,
 kotak catatan bertanggal (tersimpan di `rodi/catatan.md`), dan kotak log.
 Baris "sekali": jalan satu kali dalam jendela jam tanpa masuk scheduler
 (`jam.ps1 -Aksi sekali -Jam "10:00" -BerhentiJam 12`).

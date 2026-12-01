@@ -159,6 +159,67 @@ CREATE TABLE IF NOT EXISTS kv (
     key   TEXT PRIMARY KEY,
     value TEXT
 );
+
+-- --------------------------------------------------------------------------- LinkedIn
+-- Pipeline konten LinkedIn (modules/linkedin.py): pola postingan orang
+-- (struktur saja, bukan frasa), bank ide berbasis bukti repo, dan antrean
+-- post dengan alur semi-otomatis: draft -> proposed -> scheduled -> published.
+-- Kolom metrik bernilai NULL berarti DATA NOT PUBLICLY AVAILABLE — jangan
+-- pernah diganti angka karangan.
+CREATE TABLE IF NOT EXISTS li_patterns (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    url        TEXT,
+    author     TEXT,
+    text       TEXT NOT NULL,
+    hook       TEXT,
+    structure  TEXT DEFAULT '{}',   -- JSON: hook_type, paragraf, list, CTA, dsb
+    source     TEXT DEFAULT 'manual',
+    created_at REAL
+);
+CREATE INDEX IF NOT EXISTS idx_li_patterns_created ON li_patterns(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS li_ideas (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    title      TEXT NOT NULL,
+    evidence   TEXT,                -- file/kalimat bukti di repo
+    pillar     TEXT,                -- BUILDING | ENGINEERING | SECURITY | BEHIND
+    audience   TEXT,
+    format     TEXT,                -- text | carousel | video | diagram
+    value      TEXT,                -- LOW | MEDIUM | HIGH | VERY HIGH
+    status     TEXT DEFAULT 'new',  -- new | used
+    created_at REAL
+);
+CREATE INDEX IF NOT EXISTS idx_li_ideas_status ON li_ideas(status, id);
+
+CREATE TABLE IF NOT EXISTS li_posts (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    title        TEXT NOT NULL,
+    body         TEXT DEFAULT '',
+    hooks        TEXT DEFAULT '[]', -- JSON [hookA, hookB, hookC]
+    pillar       TEXT DEFAULT '',
+    audience     TEXT DEFAULT '',
+    format       TEXT DEFAULT '',
+    visual       TEXT DEFAULT '',
+    cta          TEXT DEFAULT '',
+    hashtags     TEXT DEFAULT '',
+    evidence     TEXT DEFAULT '',
+    pattern_id   INTEGER,
+    idea_id      INTEGER,
+    status       TEXT DEFAULT 'draft',
+      -- draft | proposed | approved | scheduled | published | rejected
+    scheduled_at REAL,
+    published_at REAL,
+    post_url     TEXT,
+    impressions  INTEGER,           -- NULL = DATA NOT PUBLICLY AVAILABLE
+    reactions    INTEGER,
+    comments     INTEGER,
+    reposts      INTEGER,
+    profile_views INTEGER,
+    link_clicks  INTEGER,
+    created_at   REAL,
+    updated_at   REAL
+);
+CREATE INDEX IF NOT EXISTS idx_li_posts_status ON li_posts(status, scheduled_at);
 """
 
 

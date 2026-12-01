@@ -30,9 +30,10 @@ import os
 import re
 import threading
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
+# urllib.* (request -> http.client -> ssl/hashlib, pemuatan ekstensi-C yang
+# lambat di Windows) diimpor malas di tiap metode transport, supaya perintah
+# baca-saja seperti `lifeos status` (yang hanya butuh `.configured`) tidak
+# membayar biaya impor jaringan.
 from pathlib import Path
 from typing import Any, Callable
 
@@ -103,6 +104,9 @@ class TelegramBot:
 
     # -- transport ------------------------------------------------------- #
     def _call(self, method: str, payload: dict | None = None, timeout: int = 30) -> dict:
+        import urllib.error
+        import urllib.request
+
         if not self.token:
             raise TelegramError("token bot belum diset")
         url = f"{API}/bot{self.token}/{method}"
@@ -151,6 +155,9 @@ class TelegramBot:
     def send_document(
         self, path: str | Path, *, chat_id: str | None = None, caption: str = ""
     ) -> dict:
+        import urllib.error
+        import urllib.request
+
         if not self.token:
             raise TelegramError("token bot belum diset")
         target = Path(path)
@@ -187,6 +194,9 @@ class TelegramBot:
 
     def download_file(self, file_id: str, timeout: int = 120) -> tuple[str, bytes]:
         """Unduh foto/dokumen dari server Telegram. Kembalikan (nama, biner)."""
+        import urllib.error
+        import urllib.request
+
         info = self._call("getFile", {"file_id": file_id}, timeout=30)
         remote = str(info.get("file_path") or "")
         if not remote:
@@ -201,6 +211,10 @@ class TelegramBot:
         return name, data
 
     def get_updates(self, timeout: int = 25) -> list[dict]:
+        import urllib.error
+        import urllib.parse
+        import urllib.request
+
         params = {"timeout": timeout, "offset": self._offset or 0}
         if not self._offset:
             params["allowed_updates"] = json.dumps(["message", "callback_query"])
@@ -390,6 +404,7 @@ class TelegramBot:
             return
 
         action, _, rest = data.partition(":")
+        note = "\n\n✅ Diproses."
         if action == "done":
             task_mod.complete(rest)
             self._answer(query["id"], "✅ Ditandai selesai")
@@ -406,13 +421,29 @@ class TelegramBot:
         elif action == "pdf":
             self._answer(query["id"], "⏳ Sedang membuat PDF…")
             threading.Thread(target=self._send_logbook_pdf, daemon=True).start()
+        elif action in ("li_ok", "li_no"):
+            from modules import linkedin as li_mod
+
+            try:
+                record = (li_mod.approve if action == "li_ok" else li_mod.reject)(
+                    int(rest))
+                self._answer(query["id"],
+                             "✅ Disetujui" if action == "li_ok"
+                             else "❌ Ditolak")
+                note = (f"\n\nStatus: {record['status']}"
+                        + ("\nJadwalkan: `lifeos linkedin schedule "
+                           f"{record['id']} \"selasa jam 9\"`"
+                           if record["status"] == "approved" else ""))
+            except (ValueError, TypeError) as exc:
+                self._answer(query["id"], f"Gagal: {exc}")
+                note = f"\n\n⚠️ Gagal: {exc}"
         else:
             self._answer(query["id"], "Aksi tidak dikenal")
         try:
             self._call("editMessageText", {
                 "chat_id": query["message"]["chat"]["id"],
                 "message_id": query["message"]["message_id"],
-                "text": query["message"].get("text", "") + "\n\n✅ Diproses.",
+                "text": query["message"].get("text", "") + note,
             })
         except TelegramError:
             pass

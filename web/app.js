@@ -492,6 +492,77 @@ panels.system = async () => {
   $('#config-box').textContent = JSON.stringify(cfg.config, null, 2);
 };
 
+panels.linkedin = async () => {
+  const data = await api('/api/linkedin');
+  const st = data.status || {};
+  const counts = st.posts || {};
+
+  const card = (label, n, kind) =>
+    `<div class="card"><div class="stat">
+       <div class="value ${kind || ''}">${n}</div>
+       <div class="label">${esc(label)}</div></div></div>`;
+  $('#li-stats').innerHTML = [
+    card('Draft', counts.draft || 0),
+    card('Menunggu persetujuan', counts.proposed || 0,
+         (counts.proposed || 0) > 0 ? 'warn' : ''),
+    card('Terjadwal / disetujui',
+         (counts.scheduled || 0) + (counts.approved || 0)),
+    card('Terbit', counts.published || 0, 'ok'),
+  ].join('');
+  $('#li-mode').textContent = st.mode || '';
+  $('#c-linkedin').textContent =
+    (counts.draft || 0) + (counts.proposed || 0) + (counts.scheduled || 0);
+
+  const statusPill = (s) => {
+    const kind = { draft: '', proposed: 'warn', approved: 'info',
+                   scheduled: 'info', published: 'ok', rejected: 'danger' }[s] || '';
+    return `<span class="pill ${kind}">${esc(s)}</span>`;
+  };
+  const when = (t) => t ? fmt.date(t) : '—';
+  table($('#tbl-li-posts'), [
+    { title: 'ID', cls: 'nowrap small', render: (r) => `#${r.id}` },
+    { title: 'Judul', render: (r) => `<div class="trunc" title="${esc(r.body || '')}">${esc(r.title)}</div>` },
+    { title: 'Pilar', cls: 'small', render: (r) => esc(r.pillar || '—') },
+    { title: 'Status', render: (r) => statusPill(r.status) },
+    { title: 'Jadwal', cls: 'nowrap small', render: (r) => when(r.scheduled_at) },
+    { title: 'Metrik', cls: 'small faint', render: (r) =>
+        (r.impressions === 'DATA NOT PUBLICLY AVAILABLE' || r.impressions == null)
+          ? 'n/a' : `${r.impressions} imp · ${r.reactions} r` },
+    { title: '', cls: 'nowrap', render: (r) => {
+        const btns = [];
+        if (['proposed', 'draft', 'rejected'].includes(r.status))
+          btns.push(`<button class="btn sm" data-li-ok="${r.id}">✓</button>`);
+        if (['proposed', 'draft'].includes(r.status))
+          btns.push(`<button class="btn sm" data-li-no="${r.id}">✕</button>`);
+        if (['approved', 'scheduled'].includes(r.status))
+          btns.push(`<button class="btn sm primary" data-li-pub="${r.id}">Terbitkan</button>`);
+        if (r.status === 'published' && !r.post_url)
+          btns.push(`<button class="btn sm" data-li-url="${r.id}">Catat URL</button>`);
+        return btns.join(' '); } },
+  ], data.posts || [], 'Antrean kosong — jalankan `lifeos linkedin seed` untuk impor 10 post final.');
+
+  const ideas = data.ideas || [];
+  $('#li-idea-count').textContent = `(${st.ideas ? st.ideas.new : ideas.length} baru)`;
+  $('#li-ideas').innerHTML = ideas.length ? ideas.map((i) =>
+    `<div style="padding:7px 0;border-bottom:1px solid var(--line)">
+       <b>#${i.id}</b> ${esc(i.title)}
+       <div class="small faint">${esc(i.pillar || '')}
+         ${i.evidence ? '· bukti: ' + esc(i.evidence) : ''}</div>
+     </div>`).join('')
+    : '<div class="empty">Belum ada ide. Tambah via `lifeos linkedin idea "..."`.</div>';
+
+  const patterns = data.patterns || [];
+  $('#li-pattern-count').textContent = `(${st.patterns ?? patterns.length})`;
+  $('#li-patterns').innerHTML = patterns.length ? patterns.map((p) => {
+    const s = p.structure || {};
+    return `<div style="padding:6px 0;border-bottom:1px solid var(--line)">
+       <span class="pill info">${esc(s.hook_type || '?')}</span>
+       ${s.paragraphs ?? '?'} paragraf · CTA=${s.cta_question ? 'tanya' : '-'}
+       <div class="small faint trunc">${esc(p.hook || '')}</div>
+     </div>`;
+  }).join('') : '<div class="empty">Belum ada pola.</div>';
+};
+
 // --------------------------------------------------------------------- tabs
 let currentPanel = null;
 
@@ -569,6 +640,52 @@ function wire() {
     const wa = e.target.closest('[data-wa]');
     if (wa) { loadWa(wa.dataset.wa); return; }
 
+    // --- LinkedIn: approve / reject / publish / catat URL --- //
+    const liOk = e.target.closest('[data-li-ok]');
+    if (liOk) {
+      liOk.disabled = true;
+      try {
+        await post(`/api/linkedin/${liOk.dataset.liOk}/approve`);
+        toast('Post disetujui', 'ok');
+        panels.linkedin();
+      } catch (err) { toast(err.message, 'error'); liOk.disabled = false; }
+      return;
+    }
+    const liNo = e.target.closest('[data-li-no]');
+    if (liNo) {
+      liNo.disabled = true;
+      try {
+        await post(`/api/linkedin/${liNo.dataset.liNo}/reject`);
+        toast('Post ditolak', 'warn');
+        panels.linkedin();
+      } catch (err) { toast(err.message, 'error'); liNo.disabled = false; }
+      return;
+    }
+    const liPub = e.target.closest('[data-li-pub]');
+    if (liPub) {
+      liPub.disabled = true;
+      try {
+        const r = await post(`/api/linkedin/${liPub.dataset.liPub}/publish`,
+                             { browser: true });
+        toast(r.copied
+          ? 'Teks disalin ke clipboard + composer LinkedIn dibuka. Tempel, lalu tekan publish.'
+          : 'Clipboard gagal diisi — salin manual dari detail post.', r.copied ? 'ok' : 'warn');
+        panels.linkedin();
+      } catch (err) { toast(err.message, 'error'); liPub.disabled = false; }
+      return;
+    }
+    const liUrl = e.target.closest('[data-li-url]');
+    if (liUrl) {
+      const url = prompt('URL post yang sudah tayang:');
+      if (url === null) return;
+      try {
+        await post(`/api/linkedin/${liUrl.dataset.liUrl}/published`, { url });
+        toast('URL tercatat', 'ok');
+        panels.linkedin();
+      } catch (err) { toast(err.message, 'error'); }
+      return;
+    }
+
     if (e.target.id === 'btn-tg-test') {
       try {
         const r = await post('/api/telegram/test');
@@ -589,6 +706,64 @@ function wire() {
     } catch (e) { toast(e.message, 'error'); }
   });
   $('#task-title').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#btn-add-task').click(); });
+
+  // --- LinkedIn panel --- //
+  $('#btn-li-propose').addEventListener('click', async () => {
+    const btn = $('#btn-li-propose');
+    btn.disabled = true;
+    try {
+      const r = await post('/api/linkedin/propose', { count: 2, notify: true });
+      const ids = (r.posts || []).map((p) => '#' + p.id).join(', ');
+      toast(`Diusulkan: ${ids || 'tidak ada'} — cek Telegram untuk tombol approve`, 'ok');
+      panels.linkedin();
+    } catch (e) { toast(e.message, 'error'); }
+    finally { btn.disabled = false; }
+  });
+
+  $('#btn-li-analyze').addEventListener('click', async () => {
+    const box = $('#li-analyze-text');
+    const text = box.value.trim();
+    if (!text) { box.focus(); return; }
+    const btn = $('#btn-li-analyze');
+    btn.disabled = true;
+    try {
+      const r = await post('/api/linkedin/analyze', { text, source: 'dashboard' });
+      const s = r.pattern || {};
+      toast(`Pola disimpan: hook=${s.hook_type}, ${s.paragraphs} paragraf`, 'ok');
+      box.value = '';
+      panels.linkedin();
+    } catch (e) { toast(e.message, 'error'); }
+    finally { btn.disabled = false; }
+  });
+
+  $('#btn-li-schedule').addEventListener('click', async () => {
+    const id = Number($('#li-sched-id').value);
+    const when = $('#li-sched-when').value.trim();
+    if (!id || !when) { toast('Isi id post dan waktunya', 'warn'); return; }
+    try {
+      const r = await post(`/api/linkedin/${id}/schedule`, { when });
+      const t = r.post && r.post.scheduled_at;
+      toast(`#${id} dijadwalkan ${t ? fmt.date(t) : ''}`, 'ok');
+      panels.linkedin();
+    } catch (e) { toast(e.message, 'error'); }
+  });
+
+  $('#btn-li-metrics').addEventListener('click', async () => {
+    const id = Number($('#li-metric-id').value);
+    if (!id) { $('#li-metric-id').focus(); return; }
+    const body = {
+      impressions: $('#li-metric-imp').value || null,
+      reactions: $('#li-metric-react').value || null,
+      comments: $('#li-metric-comm').value || null,
+    };
+    for (const k of Object.keys(body)) if (body[k] == null) delete body[k];
+    if (!Object.keys(body).length) { toast('Isi minimal satu angka metrik', 'warn'); return; }
+    try {
+      await post(`/api/linkedin/${id}/metrics`, body);
+      toast(`Metrik #${id} tercatat (kolom kosong tetap DATA NOT PUBLICLY AVAILABLE)`, 'ok');
+      panels.linkedin();
+    } catch (e) { toast(e.message, 'error'); }
+  });
 
   $('#btn-capture').addEventListener('click', async () => {
     const text = $('#cap-text').value.trim();

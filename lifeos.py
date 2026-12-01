@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -287,18 +288,51 @@ def _daemon_status() -> tuple[bool, str]:
 
 def _assistant_status() -> tuple[bool, str]:
     """Proses desk/assistant.py — pemilik tray + thread hotkey."""
-    from core.compat import launcher_hint, running_pids
+    from core.compat import IS_FROZEN, launcher_hint, running_pids
 
     pids = running_pids("assistant.py")
     if pids:
         return True, "PID " + ", ".join(str(p) for p in pids)
-    return False, f"tak berjalan ({launcher_hint('assistant')})"
+    if IS_FROZEN:
+        # Jangan menyarankan berkas yang memang tak dikemas di lifeos.exe.
+        return False, f"tak berjalan — build exe tak membawa asisten ({launcher_hint('assistant')})"
+    return False, f"tak berjalan — jalankan: lifeos assistant start ({launcher_hint('assistant')})"
+
+
+def _assistant_autostart_status() -> tuple[bool, str]:
+    """Launcher asisten di Startup — tanpa ini kucing hilang tiap reboot.
+
+    Autostart login lama HANYA mendaftarkan daemon (`lifeos serve`), jadi
+    setelah reboot tak ada yang memegang Ctrl+Alt+K dan hotkey terasa mati.
+    """
+    import os as _os
+
+    from core.compat import IS_FROZEN, IS_WIN, launcher_hint
+
+    if IS_FROZEN:
+        return False, f"tak bisa — build exe tak membawa asisten ({launcher_hint('assistant')})"
+    if not IS_WIN:
+        return True, "manual di POSIX (lifeos assistant start)"
+    link = Path(_os.environ.get("APPDATA", "")) / (
+        r"Microsoft\Windows\Start Menu\Programs\Startup\LifeOS-Assistant.vbs")
+    if not link.is_file():
+        return False, "belum terpasang — kucing tak nyala lagi setelah reboot " \
+                      "(install\\install.ps1 -Apply -AutoStart)"
+    try:
+        if link.read_bytes()[:3] == b"\xef\xbb\xbf":
+            return False, f"{link.name}: ada BOM (WSH error 800A0408)"
+    except OSError as exc:
+        return False, f"{link.name}: {exc}"
+    return True, str(link)
 
 
 def _hotkey_status() -> tuple[bool, str]:
     """Jendela tak terlihat 'LifeOS Hotkey' tempat RegisterHotKey bersemayam."""
-    from core.compat import IS_WIN, PLATFORM_NAME
+    from core.compat import IS_FROZEN, IS_WIN, PLATFORM_NAME
 
+    if IS_FROZEN:
+        # RegisterHotKey dipegang proses asisten; build exe tak punya asisten.
+        return False, "tak ada — build exe tak membawa asisten (pemilik hotkey)"
     if not IS_WIN:
         # RegisterHotKey itu API Windows. Di Linux/macOS asisten memakai
         # pynput (opsional); kalau tak terpasang, hotkey global memang off.
@@ -329,10 +363,17 @@ def _vbs_status() -> tuple[bool, str]:
     repo = Path(__file__).resolve().parent / "lifeos-daemon.vbs"
     startup = Path(os.environ.get("APPDATA", "")) / (
         r"Microsoft\Windows\Start Menu\Programs\Startup\LifeOS.vbs")
+    # Launcher asisten ikut dicek: BOM di sini juga mematikan kucing tiap login.
+    repo_asst = Path(__file__).resolve().parent / "lifeos-assistant.vbs"
+    startup_asst = Path(os.environ.get("APPDATA", "")) / (
+        r"Microsoft\Windows\Start Menu\Programs\Startup\LifeOS-Assistant.vbs")
+    kandidat = (repo, startup, repo_asst, startup_asst)
     masalah: list[str] = []
-    for path in (repo, startup):
+    ada: list[str] = []
+    for path in kandidat:
         if not path.is_file():
             continue                          # memang belum terpasang
+        ada.append(path.name)
         try:
             head = path.read_bytes()[:3]
         except OSError as exc:
@@ -340,11 +381,11 @@ def _vbs_status() -> tuple[bool, str]:
             continue
         if head == b"\xef\xbb\xbf":
             masalah.append(f"{path.name}: ada BOM")
+    if not ada:
+        return False, f"belum terpasang (jalankan {launcher_hint('installer')} -Apply)"
     if masalah:
         return False, "; ".join(masalah)
-    checked = "lifeos-daemon.vbs" + (
-        " + LifeOS.vbs startup" if startup.is_file() else "")
-    return True, f"tanpa BOM ({checked})"
+    return True, "tanpa BOM (" + ", ".join(ada) + ")"
 
 
 def cmd_doctor(args) -> int:
@@ -399,6 +440,7 @@ def cmd_doctor(args) -> int:
 
     results.append(("Daemon (dashboard)", *_daemon_status()))
     results.append(("Asisten desktop", *_assistant_status()))
+    results.append(("Asisten autostart", *_assistant_autostart_status()))
     results.append(("Hotkey Ctrl+Alt+K", *_hotkey_status()))
     results.append(("Launcher VBS", *_vbs_status()))
 
@@ -863,6 +905,48 @@ def cmd_setup(args) -> int:
     return int(setup_wizard.cmd_entry(args) or 0)
 
 
+def _daemon_lockfile() -> Path:
+    return Path(config.home) / "state" / "daemon.lock"
+
+
+def _lock_pid() -> int:
+    try:
+        return int(_daemon_lockfile().read_text(encoding="utf-8").strip() or 0)
+    except (OSError, ValueError):
+        return 0
+
+
+def _http_up(host: str, port: int, timeout: float = 1.0) -> bool:
+    import urllib.error
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen(f"http://{host}:{port}/", timeout=timeout):
+            return True
+    except urllib.error.HTTPError:
+        return True                       # ada yang jawab = hidup
+    except Exception:
+        return False
+
+
+def _daemon_already_running(host: str, port: int) -> str:
+    """Alasan kenapa `serve` kedua harus keluar, atau "" bila boleh jalan.
+
+    Dua daemon = dua long-poll Telegram yang berebut getUpdates (409 Conflict
+    tiap siklus) + dua perekam fokus yang menulis log yang sama. Peluncur lama
+    memang sengaja menduplikasi: `install.ps1` memasang VBS di Startup DAN
+    scheduled task tiap logon + tiap 30 menit, keduanya memanggil `serve`.
+    """
+    from core.compat import pid_alive
+
+    pid = _lock_pid()
+    if pid and pid != os.getpid() and pid_alive(pid):
+        return f"sudah jalan (PID {pid}, kunci {_daemon_lockfile()})"
+    if _http_up(host, port):
+        return f"sudah jalan (dashboard {host}:{port} menjawab)"
+    return ""
+
+
 def cmd_serve(args) -> int:
     from core.server import serve
     from core.sync import sync_async
@@ -872,8 +956,30 @@ def cmd_serve(args) -> int:
     host = args.host or config.get("server.host", "127.0.0.1")
     port = args.port or int(config.get("server.port", 8130))
 
+    if not getattr(args, "force", False):
+        alasan = _daemon_already_running(host, port)
+        if alasan:
+            print(f"  {YELLOW}Daemon {alasan}.{RESET}")
+            print(f"  {DIM}Yang ini keluar — tak perlu dua daemon.{RESET}")
+            print(f"  {DIM}Paksa: lifeos serve --force{RESET}")
+            # Klik dua kali (EXE) = mau lihat dashboard. Daemon lama tetap
+            # yang melayani, jadi buka yang sudah hidup, bukan mati di sini.
+            if getattr(args, "open", False) and _http_up(host, port):
+                import webbrowser
+
+                webbrowser.open(f"http://{host}:{port}")
+                print(f"  {DIM}Dashboard yang sudah jalan dibuka: "
+                      f"http://{host}:{port}{RESET}")
+            return 0
+
     httpd = serve(host, port, open_browser=args.open)
     url = f"http://{host}:{httpd.server_address[1]}"
+    lock = _daemon_lockfile()
+    try:
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.write_text(str(os.getpid()), encoding="utf-8")
+    except OSError:
+        pass
     print()
     print(f"  {BOLD}LifeOS berjalan{RESET}")
     print(f"  Dashboard : {CYAN}{url}{RESET}")
@@ -906,6 +1012,165 @@ def cmd_serve(args) -> int:
         bot.stop()
         focus_mod.stop()
         httpd.shutdown()
+    finally:
+        try:
+            if _lock_pid() == os.getpid():
+                _daemon_lockfile().unlink()
+        except OSError:
+            pass
+    return 0
+
+
+def _assistant_script() -> Path | None:
+    """Lokasi desk/assistant.py — None untuk build exe (tak dikemas)."""
+    from core.compat import IS_FROZEN
+
+    if IS_FROZEN:
+        return None
+    return Path(__file__).resolve().parent / "desk" / "assistant.py"
+
+
+def _assistant_pids() -> list[int]:
+    from core.compat import running_pids
+
+    return running_pids("assistant.py")
+
+
+def cmd_assistant(args) -> int:
+    """Asisten desktop (kucing): start / stop / status.
+
+    Kenapa perlu perintah ini: `Ctrl+Alt+K` dipegang proses asisten lewat
+    RegisterHotKey. Asisten mati = tak ada yang mendengar tombolnya, dan
+    dulu satu-satunya cara menyalakan adalah menghafal path
+    `desk/start-assistant.vbs`. Autostart login hanya mendaftarkan daemon.
+    """
+    import importlib.util
+
+    import subprocess
+
+    from core.compat import IS_WIN, launcher_hint, no_console
+
+    action = getattr(args, "assistant_action", None) or "status"
+
+    if action == "status":
+        ok1, msg1 = _assistant_status()
+        ok2, msg2 = _hotkey_status()
+        mark = lambda ok: f"{GREEN}OK  {RESET}" if ok else f"{YELLOW}WARN{RESET}"
+        print()
+        print(f"  {BOLD}Asisten desktop{RESET}")
+        print(f"  [{mark(ok1)}] proses {DIM}{msg1}{RESET}")
+        print(f"  [{mark(ok2)}] hotkey {DIM}{msg2}{RESET}")
+        print()
+        return 0 if ok1 else 1
+
+    if action == "stop":
+        pids = _assistant_pids()
+        if not pids:
+            print("  Asisten tidak berjalan.")
+            return 0
+        for pid in pids:
+            if IS_WIN:
+                subprocess.run(["taskkill", "/PID", str(pid), "/F"],
+                               capture_output=True, **no_console())
+            else:
+                import signal
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                except OSError:
+                    pass
+        print(f"  {GREEN}Dimatikan{RESET} (PID {', '.join(map(str, pids))}).")
+        return 0
+
+    # ---- start ------------------------------------------------------------ #
+    script = _assistant_script()
+    if script is None:
+        print(f"  {YELLOW}Build exe tidak membawa asisten desktop.{RESET}")
+        print(f"  {DIM}Unduh `Source code (zip)` dari halaman Release, "
+              f"lalu jalankan install\\install.ps1 -Apply.{RESET}")
+        return 1
+    if not script.is_file():
+        print(f"  {YELLOW}{script} tidak ada{RESET} — instalasi tidak lengkap; "
+              f"ulangi {launcher_hint('installer')}")
+        return 1
+    pids = _assistant_pids()
+    if pids:
+        print(f"  Sudah berjalan (PID {', '.join(map(str, pids))}).")
+        return 0
+    # Prasyarat asisten = satu-satunya bagian LifeOS yang pakai pihak-ketiga.
+    kurang = [m for m in ("tkinter", "PIL")
+              if importlib.util.find_spec(m) is None]
+    if kurang:
+        print(f"  {YELLOW}Prasyarat asisten belum ada: {', '.join(kurang)}{RESET}")
+        print(f"  {DIM}python -m pip install -r requirements.txt"
+              f"{'  (dan python3-tk bila Linux)' if not IS_WIN else ''}{RESET}")
+        return 1
+    if importlib.util.find_spec("pystray") is None:
+        print(f"  {YELLOW}pystray belum ada{RESET} — ikon tray mati, "
+              f"tapi kucing + Ctrl+Alt+K tetap jalan.")
+
+    config.ensure_dirs()
+    out_path = Path(config.log_dir) / "assistant.out"
+    exe = Path(sys.executable)
+    if IS_WIN and exe.stem.lower() == "python":
+        # pythonw = tanpa jendela konsol sama sekali (kucing GUI).
+        cand = exe.with_name("pythonw.exe")
+        exe = cand if cand.exists() else exe
+    try:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        fh = open(out_path, "a", encoding="utf-8", errors="replace")
+        fh.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} "
+                 f"lifeos assistant start =====\n")
+        fh.flush()
+    except OSError:
+        fh = subprocess.DEVNULL
+
+    kwargs: dict = {"cwd": str(script.parent.parent), "stdout": fh,
+                    "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL}
+    if not IS_WIN:
+        kwargs["start_new_session"] = True       # POSIX: lepas dari terminal
+    try:
+        # no_console() sudah membawa CREATE_NO_WINDOW di Windows.
+        proc = subprocess.Popen([str(exe), str(script)], **kwargs, **no_console())
+    except OSError as exc:
+        print(f"  {YELLOW}Gagal memanggil {exe}:{RESET} {exc}")
+        return 1
+    finally:
+        if fh not in (subprocess.DEVNULL,):
+            try:
+                fh.close()
+            except OSError:
+                pass
+
+    time.sleep(1.5)
+    rc = proc.poll()
+    if rc is not None:
+        tail = ""
+        try:
+            tail = "".join(out_path.read_text(encoding="utf-8",
+                                              errors="replace").splitlines(True)[-8:])
+        except OSError:
+            pass
+        print(f"  {YELLOW}Asisten langsung berhenti (rc={rc}).{RESET}")
+        if tail:
+            print(f"  {DIM}{tail.rstrip()}{RESET}")
+        print(f"  {DIM}Log: {out_path}  |  ~/.lifeos/logs/assistant.log{RESET}")
+        return 1
+    print(f"  {GREEN}Asisten dinyalakan{RESET} (PID {proc.pid}).")
+    if IS_WIN:
+        # RegisterHotKey jalan di thread terpisah — tunggu sebentar supaya
+        # hasilnya bisa dilaporkan, bukan menekan Ctrl+Alt+K secara buta.
+        hot = False
+        for _ in range(6):
+            time.sleep(0.5)
+            hot = bool(_hotkey_status()[0])
+            if hot:
+                break
+        mark = f"{GREEN}siap{RESET}" if hot else f"{YELLOW}belum{RESET}"
+        print(f"  Hotkey Ctrl+Alt+K : {mark}")
+        if not hot:
+            print(f"  {DIM}Cek lagi: lifeos assistant status "
+                  f"(kombinasi bisa dipegang aplikasi lain){RESET}")
+    print(f"  {DIM}Ctrl+Alt+K = buka/tutup kucing, ikon tray = menu.{RESET}")
     return 0
 
 
@@ -947,6 +1212,255 @@ def cmd_telegram(args) -> int:
 
     print(bot.setup_instructions())
     return 0
+
+
+def cmd_linkedin(args) -> int:
+    """Pipeline konten LinkedIn: pola, ide, draft, propose, publish."""
+    from modules import linkedin as li
+
+    action = getattr(args, "li_action", None) or "status"
+    try:
+        if action == "status":
+            s = li.status_summary()
+            if args.json:
+                _print(s, True)
+                return 0
+            print(f"\n  {BOLD}Antrean post{RESET}")
+            for name, n in s["posts"].items():
+                flag = {"draft": DIM, "proposed": YELLOW,
+                        "approved": CYAN, "scheduled": CYAN,
+                        "published": GREEN, "rejected": RED}[name]
+                print(f"    {flag}{name:<10}{RESET} {n}")
+            print(f"\n  {BOLD}Bank{RESET}")
+            print(f"    ide baru   {s['ideas']['new']}"
+                  f"  (terpakai {s['ideas']['used']})")
+            print(f"    pola struktur {s['patterns']}")
+            if s["next_scheduled"]:
+                nxt = s["next_scheduled"]
+                when = time.strftime(
+                    "%Y-%m-%d %H:%M", time.localtime(nxt["scheduled_at"]))
+                print(f"\n  berikutnya : #{nxt['id']} {nxt['title']} ({when})")
+            print(f"\n  mode: {s['mode']}")
+            return 0
+
+        if action == "seed":
+            result = li.seed_dir(args.dir)
+            print(f"  {GREEN}Impor selesai{RESET} "
+                  f"({result['ideas']} ide, {result['posts']} post final)")
+            return 0
+
+        if action == "scrape":
+            result = li.scrape(args.url, timeout=args.timeout)
+            if not result.get("ok"):
+                print(f"  {YELLOW}Tidak bisa dibaca:{RESET} {result['reason']}")
+                return 1
+            saved = li.analyze_text(result["text"], url=args.url,
+                                    source="playwright")
+            print(f"  {GREEN}Pola tersimpan #{saved['id']}{RESET} "
+                  f"hook_type={saved['hook_type']} "
+                  f"paragraf={saved['paragraphs']} kata={saved['words']}")
+            print(f"  {DIM}{saved['hook'][:120]}{RESET}")
+            return 0
+
+        if action == "analyze":
+            text = args.text or ""
+            if args.file:
+                text = Path(args.file).read_text(encoding="utf-8")
+            if not text.strip():
+                print(f"  {RED}Tidak ada teks. Pakai --text atau --file.{RESET}")
+                return 2
+            saved = li.analyze_text(text, url=args.url or "",
+                                    source="paste")
+            print(f"  {GREEN}Pola tersimpan #{saved['id']}{RESET} "
+                  f"hook_type={saved['hook_type']} "
+                  f"paragraf={saved['paragraphs']} "
+                  f"list={saved['numbered_list']} "
+                  f"CTA_tanya={saved['cta_question']}")
+            print(f"  {DIM}{saved['hook'][:120]}{RESET}")
+            return 0
+
+        if action == "patterns":
+            rows = li.list_patterns(limit=args.limit)
+            if args.json:
+                _print(rows, True)
+                return 0
+            if not rows:
+                print(f"  {DIM}Belum ada pola. Tempel post orang: "
+                      "lifeos linkedin analyze --text \"...\"{RESET}")
+                return 0
+            for r in rows:
+                st = r.get("structure") or {}
+                print(f"  #{r['id']} {CYAN}{st.get('hook_type', '?'):<13}"
+                      f"{RESET} {st.get('paragraphs', '?')}par "
+                      f"CTA={st.get('cta_question')}  "
+                      f"{DIM}{(r.get('hook') or '')[:70]}{RESET}")
+            return 0
+
+        if action == "idea":
+            rec = li.add_idea(" ".join(args.title), evidence=args.evidence or "",
+                              pillar=(args.pillar or "").upper(),
+                              audience=args.audience or "",
+                              fmt=args.format or "text",
+                              value=(args.value or "").upper())
+            print(f"  {GREEN}Ide #{rec['id']} tersimpan{RESET}: {rec['title']}")
+            return 0
+
+        if action == "ideas":
+            rows = li.list_ideas(status=args.status, limit=args.limit)
+            if args.json:
+                _print(rows, True)
+                return 0
+            if not rows:
+                print(f"  {DIM}(kosong){RESET}")
+                return 0
+            for r in rows:
+                print(f"  #{r['id']:<4} [{r['status']:<4}] "
+                      f"{(r['pillar'] or '-'):<12} {r['title'][:70]}")
+                if r.get("evidence"):
+                    print(f"        {DIM}bukti: {r['evidence'][:78]}{RESET}")
+            return 0
+
+        if action == "draft":
+            rec = li.draft_from_idea(args.idea, pattern_id=args.pattern)
+            post = li.get_post(rec["id"])
+            print(f"  {GREEN}Draft #{post['id']} dibuat{RESET}: {post['title']}")
+            for i, h in enumerate(post.get("hooks") or []):
+                print(f"    hook {chr(65 + i)}: {h}")
+            print(f"\n{post['body']}")
+            print(f"\n  {DIM}Selanjutnya: lifeos linkedin propose "
+                  f"atau lifeos linkedin approve {post['id']}{RESET}")
+            return 0
+
+        if action == "new":
+            hooks = [args.hook] if args.hook else []
+            body = args.body or ""
+            if args.file:
+                body = Path(args.file).read_text(encoding="utf-8")
+            rec = li.new_post(" ".join(args.title), body=body, hooks=hooks,
+                              pillar=(args.pillar or "").upper(),
+                              evidence=args.evidence or "")
+            print(f"  {GREEN}Draft #{rec['id']} tersimpan{RESET}")
+            return 0
+
+        if action in ("list", "posts"):
+            rows = li.list_posts(status=args.status, limit=args.limit)
+            if args.json:
+                _print(rows, True)
+                return 0
+            if not rows:
+                print(f"  {DIM}(antrean kosong — `lifeos linkedin seed` "
+                      "mengimpor 10 post final){RESET}")
+                return 0
+            for r in rows:
+                when = (time.strftime("%Y-%m-%d", time.localtime(r["scheduled_at"]))
+                        if r.get("scheduled_at") else "-")
+                print(f"  #{r['id']:<4} {r['status']:<10} {when:<11} "
+                      f"{(r['pillar'] or '-'):<11} {r['title'][:60]}")
+            return 0
+
+        if action == "show":
+            post = li.get_post(args.id)
+            if args.json:
+                _print(post, True)
+                return 0
+            print(f"  {BOLD}#{post['id']} — {post['title']}{RESET}")
+            print(f"  status : {post['status']}   pillar: "
+                  f"{post.get('pillar') or '-'}")
+            if post.get("scheduled_at"):
+                print(f"  jadwal : {time.strftime('%Y-%m-%d %H:%M', time.localtime(post['scheduled_at']))}")
+            if post.get("published_at"):
+                print(f"  tayang : {time.strftime('%Y-%m-%d %H:%M', time.localtime(post['published_at']))}"
+                      f"  {post.get('post_url') or ''}")
+            for i, h in enumerate(post.get("hooks") or []):
+                print(f"  hook {chr(65 + i)}: {h}")
+            print(f"\n{post.get('body') or '(body kosong)'}")
+            if post.get("hashtags"):
+                print(f"\n  {DIM}{post['hashtags']}{RESET}")
+            met = {k: post.get(k) for k in
+                   ("impressions", "reactions", "comments", "reposts",
+                    "profile_views", "link_clicks")}
+            if any(v not in (None, "DATA NOT PUBLICLY AVAILABLE") for v in met.values()):
+                print(f"  metrik : {met}")
+            else:
+                print("  metrik : DATA NOT PUBLICLY AVAILABLE")
+            return 0
+
+        if action == "propose":
+            picked = li.propose(count=args.count, notify=not args.no_notify,
+                                reminder=args.reminder)
+            print(f"  {GREEN}{len(picked)} post diusulkan{RESET} "
+                  "(status: proposed)")
+            for p in picked:
+                hooks = p.get("hooks") or []
+                print(f"  #{p['id']} {p['title']}")
+                if hooks:
+                    print(f"      {DIM}{hooks[0]}{RESET}")
+            if not args.no_notify:
+                print(f"  {DIM}notifikasi Telegram dengan tombol approve "
+                      "sudah dikirim (kalau bot aktif){RESET}")
+            if args.reminder:
+                print(f"  {DIM}ritual mingguan dibuat: Usulkan post LinkedIn "
+                      "(Senin jam 9){RESET}")
+            print(f"\n  {DIM}approve: lifeos linkedin approve <id>"
+                  f"  |  jadwal: lifeos linkedin schedule <id> "
+                  f"\"selasa jam 9\"{RESET}")
+            return 0
+
+        if action == "approve":
+            post = li.approve(args.id)
+            print(f"  {GREEN}#{post['id']} di-approve{RESET} "
+                  f"(status: {post['status']})")
+            return 0
+
+        if action == "reject":
+            post = li.reject(args.id)
+            print(f"  {YELLOW}#{post['id']} ditolak{RESET} "
+                  f"(status: {post['status']})")
+            return 0
+
+        if action == "schedule":
+            post = li.schedule(args.id, " ".join(args.when))
+            when = time.strftime("%Y-%m-%d %H:%M",
+                                 time.localtime(post["scheduled_at"]))
+            print(f"  {GREEN}#{post['id']} dijadwalkan{RESET} {when} "
+                  f"(status: {post['status']})")
+            return 0
+
+        if action == "publish":
+            result = li.publish(args.id, open_browser=not args.no_browser,
+                                url=args.url or "")
+            print(f"  {GREEN}#{result['id']} siap publish{RESET} "
+                  f"(status: {result['status']})")
+            print(f"  clipboard : {'terisi' if result['_copied'] else 'GAGAL — salin manual'}")
+            print(f"  browser   : {'composer LinkedIn dibuka' if result['_browser'] else 'tidak dibuka (--no-browser)'}")
+            print(f"  {DIM}Tempel di LinkedIn lalu tekan publish. "
+                  f"Catat: lifeos linkedin published {result['id']} "
+                  "--url <url-post>{RESET}")
+            return 0
+
+        if action == "published":
+            post = li.mark_published(args.id, url=args.url or "")
+            print(f"  {GREEN}#{post['id']} tercatat tayang{RESET}"
+                  + (f" {post['post_url']}" if post.get("post_url") else ""))
+            return 0
+
+        if action == "metrics":
+            given = {k: getattr(args, k) for k in
+                     ("impressions", "reactions", "comments", "reposts",
+                      "profile_views", "link_clicks")
+                     if getattr(args, k, None) is not None}
+            post = li.record_metrics(args.id, **given)
+            print(f"  {GREEN}Metrik #{post['id']} diperbarui{RESET}")
+            for k in ("impressions", "reactions", "comments", "reposts",
+                      "profile_views", "link_clicks"):
+                print(f"    {k:<14}: {post.get(k)}")
+            return 0
+
+        print(f"  {RED}Aksi linkedin tidak dikenal: {action}{RESET}")
+        return 2
+    except (ValueError, RuntimeError) as exc:
+        print(f"  {RED}Gagal:{RESET} {exc}")
+        return 1
 
 
 # --------------------------------------------------------------------------- #
@@ -1128,7 +1642,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--port", type=int)
     p.add_argument("--open", action="store_true", help="buka browser otomatis")
     p.add_argument("--no-scan", action="store_true", help="jangan pindai saat start")
+    p.add_argument("--force", action="store_true",
+                   help="jalankan walau daemon lain sudah hidup (biasanya salah)")
     p.set_defaults(func=cmd_serve)
+
+    p = sub.add_parser(
+        "assistant",
+        help="asisten desktop (kucing) — start / stop / status",
+        epilog="contoh:  lifeos assistant start  |  lifeos assistant status",
+    )
+    p.add_argument("assistant_action", nargs="?", default="status",
+                   choices=["start", "stop", "status"],
+                   help="start=nyalakan, stop=matikan, status=cek (default)")
+    p.set_defaults(func=cmd_assistant)
 
     p = sub.add_parser("setup", help="wizard kesan pertama (vault, Telegram, tutorial)")
     p.add_argument("--terminal", action="store_true", help="paksa mode teks (tanpa Tk)")
@@ -1142,6 +1668,129 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--chat")
     p.add_argument("message", nargs="*")
     p.set_defaults(func=cmd_telegram)
+
+    p = sub.add_parser(
+        "linkedin",
+        help="pipeline konten LinkedIn (pola, ide, draft, propose, publish)",
+        epilog="""contoh:
+  lifeos linkedin status               ringkasan antrean + bank
+  lifeos linkedin seed --dir "D:\\01_Development\\Linkedin Upgrade"
+                                       impor 50 ide + 10 post final
+  lifeos linkedin analyze --text "..." simpan pola struktur postingan orang
+  lifeos linkedin scrape <url>         baca post LinkedIn via Playwright
+  lifeos linkedin ideas                bank ide berbasis bukti repo
+  lifeos linkedin draft 51             draft post dari ide (LLM, struktur pola)
+  lifeos linkedin propose              usulkan 2 post minggu ini + Telegram
+  lifeos linkedin approve 3            setujui usulan
+  lifeos linkedin schedule 3 "selasa jam 9"
+  lifeos linkedin publish 3            salin ke clipboard + buka composer
+  lifeos linkedin published 3 --url ...  catat post tayang
+  lifeos linkedin metrics 3 --impressions 1200 --reactions 40
+""",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    p.set_defaults(func=cmd_linkedin)
+    psub = p.add_subparsers(dest="li_action")
+
+    psub.add_parser("status", help="ringkasan antrean + bank (default)")
+
+    q = psub.add_parser("seed", help="impor ide + post final dari folder laporan")
+    q.add_argument("--dir", required=True, help="folder berisi 05_*.md & 06_*.md")
+    q.set_defaults(func=cmd_linkedin)
+
+    q = psub.add_parser("analyze", help="simpan pola struktur dari teks tempel")
+    q.add_argument("--text", default="")
+    q.add_argument("--file", default="")
+    q.add_argument("--url", default="")
+    q.set_defaults(func=cmd_linkedin)
+
+    q = psub.add_parser("scrape", help="baca post LinkedIn (Playwright)")
+    q.add_argument("url")
+    q.add_argument("--timeout", type=int, default=30)
+    q.set_defaults(func=cmd_linkedin)
+
+    q = psub.add_parser("patterns", help="daftar pola tersimpan")
+    q.add_argument("--limit", type=int, default=20)
+    q.set_defaults(func=cmd_linkedin)
+
+    q = psub.add_parser("idea", help="tambah ide baru ke bank")
+    q.add_argument("title", nargs="+")
+    q.add_argument("--evidence", default="")
+    q.add_argument("--pillar", default="")
+    q.add_argument("--audience", default="")
+    q.add_argument("--format", dest="format", default="text")
+    q.add_argument("--value", default="")
+    q.set_defaults(func=cmd_linkedin)
+
+    q = psub.add_parser("ideas", help="daftar bank ide")
+    q.add_argument("--status", default="all", choices=["all", "new", "used"])
+    q.add_argument("--limit", type=int, default=60)
+    q.set_defaults(func=cmd_linkedin)
+
+    q = psub.add_parser("draft", help="buat draft post dari ide (LLM)")
+    q.add_argument("idea", type=int)
+    q.add_argument("--pattern", type=int, default=None,
+                   help="id pola struktur (default: acak)")
+    q.set_defaults(func=cmd_linkedin)
+
+    q = psub.add_parser("new", help="draft manual")
+    q.add_argument("title", nargs="+")
+    q.add_argument("--body", default="")
+    q.add_argument("--file", default="")
+    q.add_argument("--hook", default="")
+    q.add_argument("--pillar", default="")
+    q.add_argument("--evidence", default="")
+    q.set_defaults(func=cmd_linkedin)
+
+    q = psub.add_parser("list", aliases=["posts"], help="daftar antrean post")
+    q.add_argument("--status", default="all",
+                   choices=["all", "draft", "proposed", "approved",
+                            "scheduled", "published", "rejected"])
+    q.add_argument("--limit", type=int, default=50)
+    q.set_defaults(func=cmd_linkedin)
+
+    q = psub.add_parser("show", help="detail satu post")
+    q.add_argument("id", type=int)
+    q.set_defaults(func=cmd_linkedin)
+
+    q = psub.add_parser("propose", help="usulkan post terbaik minggu ini")
+    q.add_argument("--count", type=int, default=2)
+    q.add_argument("--no-notify", action="store_true")
+    q.add_argument("--reminder", action="store_true",
+                   help="buat ritual Senin jam 9")
+    q.set_defaults(func=cmd_linkedin)
+
+    q = psub.add_parser("approve", help="setujui usulan post")
+    q.add_argument("id", type=int)
+    q.set_defaults(func=cmd_linkedin)
+
+    q = psub.add_parser("reject", help="tolak usulan post")
+    q.add_argument("id", type=int)
+    q.set_defaults(func=cmd_linkedin)
+
+    q = psub.add_parser("schedule", help="jadwalkan post")
+    q.add_argument("id", type=int)
+    q.add_argument("when", nargs="+")
+    q.set_defaults(func=cmd_linkedin)
+
+    q = psub.add_parser("publish", help="salin badan post + buka composer (semi-otomatis)")
+    q.add_argument("id", type=int)
+    q.add_argument("--no-browser", action="store_true")
+    q.add_argument("--url", default="")
+    q.set_defaults(func=cmd_linkedin)
+
+    q = psub.add_parser("published", help="catat post sudah tayang")
+    q.add_argument("id", type=int)
+    q.add_argument("--url", default="")
+    q.set_defaults(func=cmd_linkedin)
+
+    q = psub.add_parser("metrics", help="catat metrik dari angka yang Anda ketik")
+    q.add_argument("id", type=int)
+    for name in ("impressions", "reactions", "comments", "reposts",
+                 "profile-views", "link-clicks"):
+        q.add_argument(f"--{name}", type=int, default=None,
+                       dest=name.replace("-", "_"))
+    q.set_defaults(func=cmd_linkedin)
 
     return parser
 
