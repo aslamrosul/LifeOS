@@ -23,7 +23,7 @@ def capture_screen(crop_box: Optional[Tuple[int, int, int, int]] = None) -> Opti
         from PIL import ImageGrab
         img = ImageGrab.grab(bbox=crop_box)
         if img:
-            return img
+            return img.convert("RGB") if img.mode != "RGB" else img
     except Exception:
         pass
 
@@ -71,9 +71,10 @@ def capture_around_cursor(cursor_x: int, cursor_y: int, box_size: int = 400) -> 
 
 
 def image_to_base64(image: Image.Image, format: str = "JPEG", quality: int = 80) -> str:
-    """Mengonversi objek PIL Image ke base64 encoded string."""
+    """Mengonversi objek PIL Image ke base64 encoded string (aman untuk RGBA macOS)."""
     buffer = io.BytesIO()
-    image.save(buffer, format=format, quality=quality)
+    out = image.convert("RGB") if format.upper() in ("JPEG", "JPG") and image.mode not in ("RGB", "L") else image
+    out.save(buffer, format=format, quality=quality)
     buffer.seek(0)
     return base64.b64encode(buffer.read()).decode("utf-8")
 

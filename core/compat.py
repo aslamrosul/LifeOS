@@ -225,6 +225,9 @@ def local_lan_ips() -> list[str]:
     except OSError:
         pass
 
+    if IS_MAC and found:
+        return found
+
     try:
         for ip in socket.gethostbyname_ex(socket.gethostname())[2]:
             _add(ip)

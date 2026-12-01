@@ -486,6 +486,8 @@ class CompanionServer:
                 s.close()
         except Exception:
             pass
+        if ips:
+            return ips
         try:
             hostname = socket.gethostname()
             for ip in socket.gethostbyname_ex(hostname)[2]:

@@ -65,6 +65,13 @@ class TestScreenVision(unittest.TestCase):
         decoded = base64.b64decode(b64)
         self.assertGreater(len(decoded), 0)
 
+    def test_base64_encoding_rgba_macos(self):
+        from PIL import Image
+        rgba = Image.new("RGBA", (64, 64), (10, 20, 30, 128))
+        b64 = image_to_base64(rgba, format="JPEG")
+        rgba.close()
+        self.assertGreater(len(base64.b64decode(b64)), 0)
+
     def test_analyze_vision_fallback_without_key(self):
         img = capture_around_cursor(100, 100, box_size=100)
         with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "", "GOOGLE_API_KEY": ""}, clear=False):
