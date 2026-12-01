@@ -434,12 +434,19 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
             self.canvas.yview_scroll(-1 * (event.delta // 120), "units")
 
     # ---------------- skin: komik (jendela biasa) --------------------- #
-    def _build_komik(self) -> None:
-        self.overrideredirect(False)
+    def _set_transparent(self, enabled: bool) -> None:
+        """Atur transparansi jendela lintas OS (Windows / macOS / Linux)."""
         try:
-            self.attributes("-transparentcolor", "")
+            if sys.platform == "win32":
+                self.attributes("-transparentcolor", KEY if enabled else "")
+            elif sys.platform == "darwin":
+                self.attributes("-transparent", bool(enabled))
         except Exception:
             pass
+
+    def _build_komik(self) -> None:
+        self.overrideredirect(False)
+        self._set_transparent(False)
         self.configure(bg=BG)
         self.resizable(True, True)
         self.geometry(self._big_geo if self._big else self._small_geo)
@@ -499,7 +506,7 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
         w, h = int(K_W0 * S), int(K_H0 * S)
         self._k_w, self._k_h = w, h
         self.overrideredirect(True)
-        self.attributes("-transparentcolor", KEY)
+        self._set_transparent(True)
         self.configure(bg=KEY)
         self.resizable(False, False)
         # geo default dihitung ulang tiap build (ikut kscale)
@@ -947,10 +954,7 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
         geo = f"{aw}x{ah}+{max(0, sw - aw - int(60 * S))}" \
               f"+{max(0, sh - ah - int(70 * S))}"
         self.overrideredirect(False)
-        try:
-            self.attributes("-transparentcolor", "")
-        except Exception:
-            pass
+        self._set_transparent(False)
         self.configure(bg=AP_CHAT)
         self.resizable(True, True)
         self.geometry(geo)

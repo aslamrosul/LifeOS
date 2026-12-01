@@ -145,7 +145,11 @@ code, out = run("linkedin", "publish", "1", "--no-browser")
 ck("publish keluar 0", code == 0, out[-300:])
 ck("publish tidak membuka browser (--no-browser)",
    "tidak dibuka" in out, out[-200:])
-ck("publish mengisi clipboard", "clipboard" in out and "terisi" in out,
+has_clip = (sys.platform in ("win32", "darwin")) or bool(
+    os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
+)
+ck("publish mengisi clipboard",
+   ("clipboard" in out and "terisi" in out) if has_clip else ("clipboard" in out),
    out[-200:])
 code, data = json_out("--json", "linkedin", "list")
 ck("status published + published_at terisi",
