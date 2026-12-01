@@ -4,6 +4,28 @@ Perubahan penting LifeOS. Format mengikuti
 [Keep a Changelog](https://keepachangelog.com/id/1.1.0/); nomor versi sama
 dengan `APP_VERSION` di `core/config.py`.
 
+## [1.8.0] - 2026-12-01
+
+### Ditambahkan
+
+- **Aplikasi Native 5 Platform (`app/` — Android, iOS, macOS, Windows, Linux)**:
+  - Aplikasi Flutter adaptif (`NavigationRail` untuk desktop/tablet dan `NavigationBar` untuk ponsel iOS/Android) dengan tema instrumen gelap & terang selaras dashboard web.
+  - Fitur penuh: ringkasan Hari Ini + trigger scan, manajemen Tugas bahasa Indonesia, Catat Insight + Chat LifeOS + Pencarian Vault, Workspace (Agent AI, Repository Git, Sesi), serta klien **Bluey Companion 3D** via WebSocket.
+  - Konfigurasi izin jaringan lokal untuk Android (`INTERNET`, `usesCleartextTraffic`), iOS (`NSLocalNetworkUsageDescription`, `NSAllowsLocalNetworking`), dan macOS (`com.apple.security.network.client`).
+  - Lulus `flutter analyze --fatal-infos` dan suite unit + widget test (desktop 1280px & mobile 390px).
+- **Mode LAN Pairing Aman & Dashboard PWA Mobile (`iOS` & `Android`)**:
+  - `lifeos serve --lan` dan `lifeos mobile pair | status | rotate` dengan autentikasi Bearer token (`LIFEOS_API_TOKEN` di `~/.lifeos/secrets.json`), validasi private host anti DNS-rebinding (`core.compat.is_private_host`), header CORS, dan endpoint `/api/health` + `/api/mobile/info`.
+  - Dashboard `web/` kini dapat dipasang sebagai PWA (`manifest.webmanifest`, `sw.js`, `icon.svg`, safe-area viewport, dan auto-capture `?token=`).
+  - Suite lintas platform baru `tests/verify_mobile_api.py` (35 pemeriksaan).
+- **Bluey Desktop Companion Lintas Platform (`desk/companion/`)**:
+  - Pelacak mouse tanpa dependensi eksternal di **Windows** (Win32), **macOS** (CoreGraphics), dan **Linux** (X11 `libX11.so.6` + fallback `xdotool`).
+  - Executor aplikasi & browser lintas OS, overlay aman lintas platform, peluncur `run_companion.sh`, CLI `lifeos companion`, serta penghapusan kredensial hardcoded.
+  - Suite `tests/test_companion.py` terdaftar di `tests/run_all.py` (tag `any`, 20 uji).
+- **CI 5 Platform & Dokumentasi**:
+  - `.github/workflows/ci.yml` kini memverifikasi Python (Windows/Linux/macOS) dan build Flutter (Android APK, iOS `--no-codesign`, macOS, Windows, Linux).
+  - `.github/workflows/release.yml` ikut membangun `lifeos-android.apk`.
+  - Panduan lengkap di `docs/multi-platform.md`.
+
 ## [1.7.0] - 2026-10-06
 
 ### Diperbaiki

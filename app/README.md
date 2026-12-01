@@ -1,17 +1,20 @@
-# lifeos_app
+# LifeOS Native App (Android, iOS, macOS, Windows, Linux)
 
-LifeOS cross-platform client for Android, iOS, macOS, Windows, and Linux
+Aplikasi klien lintas 5 platform untuk **LifeOS** yang dibangun dengan Flutter (Dart 3, arsitektur MVVM, nol plugin native berat).
 
-## Getting Started
+## Menjalankan & Build
 
-This project is a starting point for a Flutter application.
+```bash
+flutter pub get
+flutter analyze --fatal-infos
+flutter test
 
-A few resources to get you started if this is your first Flutter project:
+# Target build per sistem operasi:
+flutter build apk --release                 # Android
+flutter build ios --release --no-codesign   # iOS (macOS + Xcode)
+flutter build macos --release               # macOS
+flutter build windows --release             # Windows
+flutter build linux --release               # Linux
+```
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Lihat panduan pairing LAN dan instalasi lengkap di [`../docs/multi-platform.md`](../docs/multi-platform.md).

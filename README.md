@@ -2,8 +2,9 @@
 
 [![CI](https://github.com/aslamrosul/LifeOS/actions/workflows/ci.yml/badge.svg)](https://github.com/aslamrosul/LifeOS/actions/workflows/ci.yml)
 [![Rilis](https://img.shields.io/github/v/release/aslamrosul/LifeOS?label=rilis)](https://github.com/aslamrosul/LifeOS/releases/latest)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-blue)](#dukungan-sistem-operasi)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS%20%7C%20Android%20%7C%20iOS-blue)](#dukungan-sistem-operasi)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/downloads/)
+[![Flutter](https://img.shields.io/badge/flutter-5%20platforms-02569B)](app/)
 
 Satu lapisan yang menyatukan **semua agent AI di laptop ini**: opencode, Cline,
 Antigravity, WorkBuddy, Claude, Codex, Gemini, Grok, Copilot, Kiro, Qoder, ZCode,
@@ -69,16 +70,25 @@ sha256sum -c SHA256SUMS.txt
 
 ## Dukungan sistem operasi
 
-| Kemampuan | Windows 10/11 | Linux | macOS |
-|---|---|---|---|
-| CLI `lifeos …` | ✅ | ✅ | ✅ |
-| Daemon + dashboard | ✅ | ✅ | ✅ |
-| Pemasang | `install/install.ps1` | `install/install.sh` | `install/install.sh` |
-| EXE tanpa Python | ✅ `lifeos.exe` | – (pakai Python) | – (pakai Python) |
-| Asisten desktop (overlay) | ✅ diuji penuh | 🔶 lintas platform | 🔶 lintas platform |
-| Ikon tray | ✅ | ✅ | ✅ |
-| Hotkey global `Ctrl+Alt+K` | ✅ `RegisterHotKey` | ⚠️ `pynput` (X11) | ⚠️ `pynput` + izin Accessibility |
-| Suite CI tiap push | seluruh suite (16 suite) | suite lintas platform | suite lintas platform |
+| Kemampuan | Windows 10/11 | Linux | macOS | Android | iOS |
+|---|---|---|---|---|---|
+| CLI `lifeos …` + Daemon | ✅ | ✅ | ✅ | via Host LAN | via Host LAN |
+| Dashboard Web & PWA | ✅ | ✅ | ✅ | ✅ Chrome PWA | ✅ Safari PWA |
+| Aplikasi Native (`app/`) | ✅ Flutter | ✅ Flutter | ✅ Flutter | ✅ Flutter APK | ✅ Flutter iOS |
+| Bluey Companion (WebSocket) | ✅ Win32 + Overlay | ✅ X11 / xdotool | ✅ CoreGraphics | ✅ App & PWA | ✅ App & PWA |
+| Pemasang Host | `install/install.ps1` | `install/install.sh` | `install/install.sh` | `lifeos mobile pair` | `lifeos mobile pair` |
+| Asisten desktop (overlay) | ✅ diuji penuh | 🔶 lintas platform | 🔶 lintas platform | – | – |
+| Hotkey global `Ctrl+Alt+K` | ✅ `RegisterHotKey` | ⚠️ `pynput` (X11) | ⚠️ `pynput` + Accessibility | – | – |
+| CI otomatis tiap push | Python + Flutter | Python + Flutter | Python + Flutter | Flutter APK | Flutter iOS |
+
+Panduan lengkap konektivitas & build 5 platform: [`docs/multi-platform.md`](docs/multi-platform.md).
+
+```bash
+# Mulai akses LAN aman ber-token untuk iOS, Android, dan perangkat lain:
+lifeos mobile pair          # tampilkan URL LAN + API token (disimpan di ~/.lifeos/secrets.json)
+lifeos serve --lan          # jalankan daemon mode LAN ber-token
+lifeos companion            # (opsional) jalankan server Bluey WebSocket port 8135
+```
 
 Legenda: ✅ diuji penuh · 🔶 kodenya lintas platform, diuji lewat CI pada
 tingkat CLI (butuh mesin Linux/macOS untuk uji GUI) · ⚠️ tergantung izin atau

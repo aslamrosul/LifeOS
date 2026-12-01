@@ -1,14 +1,11 @@
 # CI LifeOS — dijalankan tiap push / pull request ke main.
 #
-# Dua jalur:
-#   verify    windows-latest: kompilasi + pyflakes + rahasia + seluruh suite
-#             (suite GUI/Win32 butuh Tk, RegisterHotKey, GetSystemMetrics)
-#   portabel  ubuntu-latest + macos-latest: bukti CLI inti benar-benar jalan
-#             di Linux dan macOS — compileall, pyflakes, secret scan,
-#             install.sh dry run, smoke CLI + daemon, suite lintas platform.
-#
-# Runner tidak punya layar nyata, jadi langkah screenshot otomatis
-# dilewati oleh suite (env CI sudah diset GitHub).
+# Jalur verifikasi 5 platform (Windows, Linux, macOS, Android, iOS):
+#   verify             windows-latest: Python compile + pyflakes + secret scan + seluruh suite
+#   portabel           ubuntu-latest + macos-latest: Python CLI, daemon, dan suite lintas platform
+#   app-linux-android  ubuntu-latest: Flutter analyze + test + build Android APK + build Linux
+#   app-apple          macos-latest: Flutter build iOS (--no-codesign) + build macOS
+#   app-windows        windows-latest: Flutter build Windows desktop
 name: CI
 
 on:
@@ -43,8 +40,6 @@ jobs:
       - name: Kompilasi semua .py (deteksi syntax error)
         run: python -m compileall -q lifeos.py desk agents core modules notify capture dashboard tools tests
 
-      # Menangkap nama tak terdefinisi (typo) yang tak terlihat compileall —
-      # jaring pengaman utama setelah desk/assistant.py dipecah jadi modul.
       - name: Pyflakes (nama tak terdefinisi / impor mati)
         run: python -m pyflakes desk lifeos.py core/backup.py tests
 
@@ -88,36 +83,115 @@ jobs:
       - name: Pindai rahasia yang mau masuk repo
         run: python tests/secret_scan.py
 
-      # Mode dry run — tak ada yang ditulis. Membuktikan pemasang POSIX
-      # valid di shell asli (bash/dash), bukan cuma di Windows.
       - name: Pemasang kering (install.sh mode dry run)
         run: sh install/install.sh
 
-      - name: Smoke CLI (versi, dokter, status)
+      - name: Smoke CLI (versi, dokter, status, mobile)
         run: |
           python lifeos.py --version
           python lifeos.py doctor
           python lifeos.py status
+          python lifeos.py --json mobile status
 
-      # Daemon diikat ke satu port; setelah langkah ini ia tetap hidup di
-      # latar belakang (baik — asisten & hotkey memang tidak diuji di sini).
       - name: Smoke daemon (serve + dashboard HTTP 200)
         run: |
           python lifeos.py serve --no-scan &
           sleep 8
-          python -c "import urllib.request,sys; r=urllib.request.urlopen('http://127.0.0.1:8130/', timeout=10); print('dashboard HTTP', r.status); sys.exit(0 if r.status==200 else 1)"
+          python -c "import urllib.request,sys; r=urllib.request.urlopen('http://127.0.0.1:8130/api/health', timeout=10); print('health HTTP', r.status); sys.exit(0 if r.status==200 else 1)"
 
-      # Suite bertag "any" (tanpa Tk, tanpa Win32) — inti CLI harus hijau
-      # di Linux & macOS. Suite GUI dilewati sendiri oleh runner dengan
-      # status LEWAT, bukan gagal.
       - name: Suite lintas platform
         run: |
           python tests/run_all.py --ci --only verify_cli
           python tests/run_all.py --ci --only verify_backup
           python tests/run_all.py --ci --only verify_brain_ph
+          python tests/run_all.py --ci --only verify_linkedin
+          python tests/run_all.py --ci --only test_companion
+          python tests/run_all.py --ci --only verify_mobile_api
 
-      # Informasional saja: mencatat apakah runner ini punya tkinter/display
-      # (dipakai untuk menentukan apakah suite GUI bisa dinyalakan di Linux).
       - name: "Probes (informasional: tkinter & display)"
         continue-on-error: true
         run: python -c "import tkinter; r = tkinter.Tk(); r.withdraw(); print('tkinter OK, layar', r.winfo_screenwidth()); r.destroy()"
+
+  app-linux-android:
+    name: Flutter (Analyze + Test + Android + Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Siapkan Java 17 (Android Gradle)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Pasang dependensi GTK Linux
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
+
+      - name: Siapkan Flutter stable
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Dependensi, analisis statis, dan uji Flutter
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter analyze --fatal-infos
+          flutter test
+
+      - name: Build Android APK
+        working-directory: app
+        run: flutter build apk --release
+
+      - name: Build Linux desktop
+        working-directory: app
+        run: flutter build linux --release
+
+  app-apple:
+    name: Flutter (iOS + macOS)
+    runs-on: macos-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Siapkan Flutter stable
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Dependensi & build iOS + macOS
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build ios --release --no-codesign
+          flutter build macos --release
+
+  app-windows:
+    name: Flutter (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Siapkan Flutter stable
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Dependensi & build Windows desktop
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build windows --release

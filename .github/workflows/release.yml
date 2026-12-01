@@ -1,15 +1,11 @@
-# Rilis LifeOS — jalan tiap tag `v*` (mis. `v1.1.0`).
+# Rilis LifeOS — jalan tiap tag `v*` (mis. `v1.8.0`).
 #
-# Hasil: satu halaman GitHub Release berisi tiga artefak siap pasang:
+# Hasil: satu halaman GitHub Release berisi artefak lintas platform:
 #   lifeos.exe                  Windows tanpa Python (PyInstaller onefile)
-#   lifeos-<ver>-macos.tar.gz   macOS (Python 3.10+ sistem)
-#   lifeos-<ver>-linux.tar.gz   Linux (Python 3.10+ sistem)
+#   lifeos-macos.tar.gz         macOS (Python 3.10+ sistem)
+#   lifeos-linux.tar.gz         Linux (Python 3.10+ sistem)
+#   lifeos-android.apk          Android (aplikasi native Flutter)
 # plus SHA256SUMS untuk tiap artefak.
-#
-# Cara merilis (dari laptop, kapan pun):
-#   1. Naikkan APP_VERSION di core/config.py + catat di CHANGELOG.md
-#   2. git tag v<versi> && git push origin main v<versi>
-#   3. Workflow ini membangun + menerbitkan Release otomatis.
 name: Rilis
 
 on:
@@ -71,6 +67,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+          cache: pip
 
       - name: Validasi isi arsip
         run: sh install/build-dist.sh --check
@@ -86,10 +83,48 @@ jobs:
             dist/*.tar.gz
             dist/SHA256SUMS-*.txt
 
+  # -- Android: APK Flutter -------------------------------------------------
+  android:
+    name: APK Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Siapkan Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Siapkan Flutter stable
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build APK release
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build apk --release
+          mkdir -p ../dist
+          cp build/app/outputs/flutter-apk/app-release.apk ../dist/lifeos-android.apk
+          (cd ../dist && sha256sum lifeos-android.apk > SHA256SUMS-android.txt)
+
+      - name: Unggah artefak
+        uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: |
+            dist/lifeos-android.apk
+            dist/SHA256SUMS-android.txt
+
   # -- Terbitkan halaman Release ---------------------------------------------
   publish:
     name: terbitkan Release
-    needs: [windows, posix]
+    needs: [windows, posix, android]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -110,14 +145,19 @@ jobs:
           body: |
             ## Pasang
 
+            | Platform | Berkas | Cara pakai |
+            |---|---|---|
             | Windows **tanpa** Python | `lifeos.exe` | `.\lifeos.exe doctor` |
             | Windows (source) | `Source code (zip)` | `install\install.ps1 -Apply` |
             | macOS | `lifeos-macos.tar.gz` | `sh install/install.sh --apply` |
             | Linux | `lifeos-linux.tar.gz` | `sh install/install.sh --apply` |
+            | Android | `lifeos-android.apk` | Pasang APK lalu hubungkan ke `lifeos serve --lan` |
+            | iOS | `app/` (Flutter) | Build via Xcode (`flutter build ios`) atau buka PWA di Safari |
 
             Verifikasi checksum: `SHA256SUMS-semua.txt`.
-            Panduan lengkap ada di README tiap arsip.
+            Panduan multi-platform: `docs/multi-platform.md`.
           files: |
             rilis/lifeos.exe
+            rilis/lifeos-android.apk
             rilis/*.tar.gz
             rilis/SHA256SUMS*.txt
