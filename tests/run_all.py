@@ -62,6 +62,7 @@ SUITES = [
     ("verify_backup.py", False, "any"),
     ("verify_cli.py", False, "any"),
     ("verify_linkedin.py", False, "any"),
+    ("test_companion.py", False, "any"),
     ("verify_hotkey.py", True, "win32"),
 ]
 

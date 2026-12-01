@@ -1,0 +1,10 @@
+{
+  "name": "LifeOS Bluey Companion",
+  "short_name": "Bluey",
+  "description": "Under-monitor AI companion synced with LifeOS across Windows, macOS, Linux, iOS, and Android.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#030712",
+  "theme_color": "#030712"
+}

@@ -1174,6 +1174,26 @@ def cmd_assistant(args) -> int:
     return 0
 
 
+def cmd_companion(args) -> int:
+    """Jalankan server Bluey Desktop Companion (Windows/macOS/Linux + HP iOS/Android)."""
+    from desk.companion.server import CompanionServer
+
+    host = getattr(args, "host", None) or "0.0.0.0"
+    port = int(getattr(args, "port", None) or 8135)
+    overlay = (sys.platform == "win32" or bool(getattr(args, "overlay", False))) and not bool(
+        getattr(args, "no_overlay", False)
+    )
+    server = CompanionServer(host=host, port=port, enable_overlay=overlay)
+    server.start()
+    try:
+        while True:
+            time.sleep(1.0)
+    except KeyboardInterrupt:
+        print("\n  Bluey Companion dihentikan.")
+        server.stop()
+    return 0
+
+
 def cmd_telegram(args) -> int:
     from notify.telegram import get_bot
 
@@ -1655,6 +1675,17 @@ def build_parser() -> argparse.ArgumentParser:
                    choices=["start", "stop", "status"],
                    help="start=nyalakan, stop=matikan, status=cek (default)")
     p.set_defaults(func=cmd_assistant)
+
+    p = sub.add_parser(
+        "companion",
+        help="jalankan Bluey Desktop Companion (WebSocket + PWA iOS/Android)",
+        epilog="contoh:  lifeos companion  |  lifeos companion --port 8135 --no-overlay",
+    )
+    p.add_argument("--host", default="0.0.0.0", help="host bind (default: 0.0.0.0)")
+    p.add_argument("--port", type=int, default=8135, help="port HTTP/WS (default: 8135)")
+    p.add_argument("--overlay", action="store_true", help="paksa aktifkan overlay desktop (macOS/Linux)")
+    p.add_argument("--no-overlay", action="store_true", help="matikan overlay desktop")
+    p.set_defaults(func=cmd_companion)
 
     p = sub.add_parser("setup", help="wizard kesan pertama (vault, Telegram, tutorial)")
     p.add_argument("--terminal", action="store_true", help="paksa mode teks (tanpa Tk)")
