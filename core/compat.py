@@ -196,3 +196,66 @@ def temp_dir() -> str:
         return tempfile.gettempdir()
     except Exception:                       # pragma: no cover - defensif
         return "/tmp" if IS_POSIX else r"C:\Windows\Temp"
+
+
+def local_lan_ips() -> list[str]:
+    """Daftar IPv4 LAN privat mesin ini untuk pairing iOS/Android/desktop."""
+    import ipaddress
+    import socket
+
+    found: list[str] = []
+
+    def _add(ip: str) -> None:
+        if not ip or ip in found or ip.startswith("127."):
+            return
+        try:
+            addr = ipaddress.ip_address(ip)
+            if addr.version == 4 and (addr.is_private or addr.is_link_local):
+                found.append(ip)
+        except ValueError:
+            pass
+
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock.connect(("8.8.8.8", 80))
+            _add(sock.getsockname()[0])
+        finally:
+            sock.close()
+    except OSError:
+        pass
+
+    try:
+        for ip in socket.gethostbyname_ex(socket.gethostname())[2]:
+            _add(ip)
+    except OSError:
+        pass
+
+    return found or ["127.0.0.1"]
+
+
+def is_private_host(host: str) -> bool:
+    """True bila host adalah loopback, IP LAN privat/Tailscale, atau nama .local.
+
+    Menolak domain publik dan IP publik agar DNS-rebinding tetap terblokir
+    saat server berjalan dalam mode LAN untuk aplikasi iOS/Android.
+    """
+    import ipaddress
+
+    name = (host or "").strip().strip("[]").lower()
+    if not name:
+        return False
+    if name in ("localhost", "127.0.0.1", "::1"):
+        return True
+    if name.endswith(".local") and " " not in name and "/" not in name:
+        return True
+    try:
+        addr = ipaddress.ip_address(name)
+        if addr.is_loopback or addr.is_private or addr.is_link_local:
+            return True
+        # Tailscale / CGNAT range 100.64.0.0/10
+        if addr.version == 4 and addr in ipaddress.ip_network("100.64.0.0/10"):
+            return True
+        return False
+    except ValueError:
+        return False

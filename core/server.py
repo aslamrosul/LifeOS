@@ -17,9 +17,11 @@ with 15 GB of RAM and a spinning disk:
 
 from __future__ import annotations
 
+import hmac
 import json
 import mimetypes
 import re
+import secrets
 import threading
 import time
 import traceback
@@ -28,7 +30,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
 
-from core.config import config
+from core.compat import PLATFORM_NAME, is_private_host, local_lan_ips
+from core.config import APP_VERSION, config
 from core.db import get_db
 from core.log import get_logger
 from core.vault import get_vault, wib
@@ -661,10 +664,43 @@ def _telegram_test(req: ApiRequest) -> dict:
     return {"ok": sent, "configured": True}
 
 
+@route("GET", "/api/health")
+def _health(req: ApiRequest) -> dict:
+    lan_mode = bool(getattr(req.handler.server, "lan_mode", False))
+    is_local = req.handler._is_loopback_client()
+    return {
+        "ok": True,
+        "app": config.get("app.name", "LifeOS"),
+        "version": APP_VERSION,
+        "platform": PLATFORM_NAME,
+        "lan": lan_mode,
+        "auth_required": bool(lan_mode and not is_local),
+        "companion_port": 8135,
+    }
+
+
+@route("GET", "/api/mobile/info")
+def _mobile_info(req: ApiRequest) -> dict:
+    lan_mode = bool(getattr(req.handler.server, "lan_mode", False))
+    port = int(req.handler.server.server_address[1])
+    ips = local_lan_ips()
+    return {
+        "ok": True,
+        "version": APP_VERSION,
+        "platform": PLATFORM_NAME,
+        "lan_enabled": lan_mode,
+        "port": port,
+        "companion_port": 8135,
+        "ips": ips,
+        "urls": [f"http://{ip}:{port}" for ip in ips],
+        "token_configured": bool(config.secret("LIFEOS_API_TOKEN")),
+        "pwa_ready": True,
+        "platforms": ["windows", "linux", "macos", "android", "ios"],
+    }
+
+
 @route("GET", "/api/config")
 def _get_config(req: ApiRequest) -> dict:
-    from notify.telegram import get_bot
-
     data = config.as_dict()
     # Never expose a token, even a redacted one.
     data.pop("notify", None)
@@ -682,8 +718,26 @@ def _set_config(req: ApiRequest) -> dict:
     return {"ok": True, "saved": list(updates)}
 
 
+def get_or_create_api_token() -> str:
+    """Ambil atau buat LIFEOS_API_TOKEN untuk autentikasi klien LAN (iOS/Android)."""
+    existing = config.secret("LIFEOS_API_TOKEN")
+    if existing:
+        return existing
+    token = secrets.token_urlsafe(24)
+    config.set_secret("LIFEOS_API_TOKEN", token)
+    return token
+
+
+def rotate_api_token() -> str:
+    """Buat ulang LIFEOS_API_TOKEN baru dan simpan aman di secrets.json."""
+    token = secrets.token_urlsafe(24)
+    config.set_secret("LIFEOS_API_TOKEN", token)
+    return token
+
+
 # --------------------------------- handler ---------------------------------- #
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1"}
+PUBLIC_API_PATHS = {"/api/health"}
 
 
 class LifeOSServer(ThreadingHTTPServer):
@@ -696,7 +750,6 @@ class LifeOSServer(ThreadingHTTPServer):
     rusak, ``gethostbyaddr`` di dalam ``getfqdn`` bisa stall puluhan detik:
     port sudah ter-bind tapi belum listen sehingga terlihat mati.
 
-    LifeOS hanya loopback-only, jadi nama server untuk log tidak butuh FQDN.
     Override ini mengikat socket seperti biasa lalu mengisi ``server_name``
     tanpa DNS.
 
@@ -707,6 +760,8 @@ class LifeOSServer(ThreadingHTTPServer):
     """
 
     allow_reuse_address = False
+    lan_mode: bool = False
+    api_token: str = ""
 
     def server_bind(self) -> None:
         import socketserver
@@ -725,13 +780,50 @@ class LifeOSHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args) -> None:  # noqa: N802
         log.debug("%s %s", self.address_string(), fmt % args)
 
+    def _is_loopback_client(self) -> bool:
+        addr = (self.client_address[0] if self.client_address else "") or ""
+        return addr in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
     def _host_allowed(self) -> bool:
         host = (self.headers.get("Host") or "").strip()
         if not host:
             return True
         name = host.rsplit(":", 1)[0] if ":" in host else host
         name = name.strip("[]")
-        return name.lower() in ALLOWED_HOSTS
+        if name.lower() in ALLOWED_HOSTS:
+            return True
+        if bool(getattr(self.server, "lan_mode", False)):
+            return is_private_host(name)
+        return False
+
+    def _api_authorized(self, path: str, query: dict) -> bool:
+        if path in PUBLIC_API_PATHS:
+            return True
+        if self._is_loopback_client():
+            return True
+        if not bool(getattr(self.server, "lan_mode", False)):
+            return False
+        expected = getattr(self.server, "api_token", "") or config.secret("LIFEOS_API_TOKEN")
+        if not expected:
+            return False
+        auth = (self.headers.get("Authorization") or "").strip()
+        provided = ""
+        if auth.lower().startswith("bearer "):
+            provided = auth[7:].strip()
+        elif "token" in query:
+            provided = str(query.get("token") or "").strip()
+        return bool(provided) and hmac.compare_digest(provided, expected)
+
+    def _cors_headers(self) -> dict[str, str]:
+        origin = (self.headers.get("Origin") or "").strip()
+        if not origin and not bool(getattr(self.server, "lan_mode", False)):
+            return {}
+        return {
+            "Access-Control-Allow-Origin": origin or "*",
+            "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+            "Access-Control-Allow-Headers": "Content-Type, Authorization",
+            "Vary": "Origin",
+        }
 
     def _send(self, status: int, body: bytes, content_type: str,
               extra: dict[str, str] | None = None) -> None:
@@ -740,7 +832,10 @@ class LifeOSHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cache-Control", "no-store")
-        for key, value in (extra or {}).items():
+        merged = self._cors_headers()
+        if extra:
+            merged.update(extra)
+        for key, value in merged.items():
             self.send_header(key, value)
         self.end_headers()
         try:
@@ -774,7 +869,12 @@ class LifeOSHandler(BaseHTTPRequestHandler):
             ctype = "text/css; charset=utf-8"
         elif target.suffix == ".html":
             ctype = "text/html; charset=utf-8"
-        self._send(200, target.read_bytes(), ctype or "application/octet-stream")
+        elif target.suffix == ".webmanifest":
+            ctype = "application/manifest+json; charset=utf-8"
+        elif target.suffix == ".svg":
+            ctype = "image/svg+xml"
+        extra = {"Service-Worker-Allowed": "/"} if target.name == "sw.js" else None
+        self._send(200, target.read_bytes(), ctype or "application/octet-stream", extra=extra)
 
     # -- dispatch -------------------------------------------------------- #
     def _dispatch(self, method: str) -> None:
@@ -788,6 +888,10 @@ class LifeOSHandler(BaseHTTPRequestHandler):
 
         if not path.startswith("/api/"):
             self._serve_static(path)
+            return
+
+        if not self._api_authorized(path, query):
+            self._json({"error": "token diperlukan untuk akses LAN", "auth_required": True}, 401)
             return
 
         body: dict = {}
@@ -841,14 +945,24 @@ class LifeOSHandler(BaseHTTPRequestHandler):
         self._send(204, b"", "text/plain")
 
 
-def serve(host: str = "", port: int = 0, open_browser: bool = False) -> LifeOSServer:
+def serve(
+    host: str = "",
+    port: int = 0,
+    open_browser: bool = False,
+    lan: bool = False,
+    api_token: str = "",
+) -> LifeOSServer:
     """Start the dashboard. Returns the running server object.
 
     Kalau port pilihan sudah dipakai (mis. daemon sudah jalan / EXE
     diklik dua kali), coba 9 port berikutnya supaya "klik = jalan".
+    Saat ``lan=True`` (atau ``host='0.0.0.0'``), server menerima koneksi dari
+    perangkat LAN (iOS/Android/macOS/Linux/Windows) dengan autentikasi Bearer token.
     """
-    host = host or str(config.get("server.host", "127.0.0.1"))
+    lan_mode = bool(lan or host in ("0.0.0.0", "::"))
+    host = host or ("0.0.0.0" if lan_mode else str(config.get("server.host", "127.0.0.1")))
     wanted = port or int(config.get("server.port", 8130))
+    token = api_token or (get_or_create_api_token() if lan_mode else "")
 
     httpd: LifeOSServer | None = None
     last_exc: Exception | None = None
@@ -860,15 +974,18 @@ def serve(host: str = "", port: int = 0, open_browser: bool = False) -> LifeOSSe
             last_exc = exc
     if httpd is None:
         raise last_exc or OSError(f"port {wanted} sibuk")
+    httpd.lan_mode = lan_mode
+    httpd.api_token = token
     httpd.daemon_threads = True
     thread = threading.Thread(target=httpd.serve_forever, name="lifeos-http", daemon=True)
     thread.start()
-    log.info("dashboard http://%s:%d", host, httpd.server_address[1])
+    display_host = "127.0.0.1" if host in ("0.0.0.0", "::") else host
+    log.info("dashboard http://%s:%d (lan=%s)", display_host, httpd.server_address[1], lan_mode)
 
     if open_browser:
         import webbrowser
 
-        webbrowser.open(f"http://{host}:{httpd.server_address[1]}")
+        webbrowser.open(f"http://{display_host}:{httpd.server_address[1]}")
     return httpd
 
 

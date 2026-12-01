@@ -1,0 +1,18 @@
+{
+  "name": "LifeOS — Personal Agent OS",
+  "short_name": "LifeOS",
+  "description": "Dashboard pribadi lintas agent AI, tugas, insight, logbook, dan vault Obsidian.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b0f17",
+  "theme_color": "#0b0f17",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

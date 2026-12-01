@@ -948,32 +948,38 @@ def _daemon_already_running(host: str, port: int) -> str:
 
 
 def cmd_serve(args) -> int:
+    from core.compat import local_lan_ips
     from core.server import serve
     from core.sync import sync_async
     from notify.telegram import get_bot
 
     config.ensure_dirs()
-    host = args.host or config.get("server.host", "127.0.0.1")
+    lan = bool(getattr(args, "lan", False))
+    host = args.host or ("0.0.0.0" if lan else config.get("server.host", "127.0.0.1"))
+    if host in ("0.0.0.0", "::"):
+        lan = True
     port = args.port or int(config.get("server.port", 8130))
+    probe_host = "127.0.0.1" if host in ("0.0.0.0", "::") else host
 
     if not getattr(args, "force", False):
-        alasan = _daemon_already_running(host, port)
+        alasan = _daemon_already_running(probe_host, port)
         if alasan:
             print(f"  {YELLOW}Daemon {alasan}.{RESET}")
             print(f"  {DIM}Yang ini keluar — tak perlu dua daemon.{RESET}")
             print(f"  {DIM}Paksa: lifeos serve --force{RESET}")
             # Klik dua kali (EXE) = mau lihat dashboard. Daemon lama tetap
             # yang melayani, jadi buka yang sudah hidup, bukan mati di sini.
-            if getattr(args, "open", False) and _http_up(host, port):
+            if getattr(args, "open", False) and _http_up(probe_host, port):
                 import webbrowser
 
-                webbrowser.open(f"http://{host}:{port}")
+                webbrowser.open(f"http://{probe_host}:{port}")
                 print(f"  {DIM}Dashboard yang sudah jalan dibuka: "
-                      f"http://{host}:{port}{RESET}")
+                      f"http://{probe_host}:{port}{RESET}")
             return 0
 
-    httpd = serve(host, port, open_browser=args.open)
-    url = f"http://{host}:{httpd.server_address[1]}"
+    httpd = serve(host, port, open_browser=args.open, lan=lan)
+    bound_port = httpd.server_address[1]
+    url = f"http://{probe_host}:{bound_port}"
     lock = _daemon_lockfile()
     try:
         lock.parent.mkdir(parents=True, exist_ok=True)
@@ -983,6 +989,10 @@ def cmd_serve(args) -> int:
     print()
     print(f"  {BOLD}LifeOS berjalan{RESET}")
     print(f"  Dashboard : {CYAN}{url}{RESET}")
+    if lan:
+        for ip in local_lan_ips():
+            print(f"  LAN/HP    : {CYAN}http://{ip}:{bound_port}{RESET}")
+        print(f"  Pairing   : {DIM}lifeos mobile pair (token aman di secrets.json){RESET}")
     print(f"  Log       : {config.log_dir / 'lifeos.log'}")
     print(f"  {DIM}Ctrl+C untuk berhenti{RESET}")
     print()
@@ -1191,6 +1201,76 @@ def cmd_companion(args) -> int:
     except KeyboardInterrupt:
         print("\n  Bluey Companion dihentikan.")
         server.stop()
+    return 0
+
+
+def cmd_mobile(args) -> int:
+    """Pairing & info konektivitas multi-platform (iOS, Android, macOS, Linux, Windows)."""
+    from core.compat import PLATFORM_NAME, local_lan_ips
+    from core.server import get_or_create_api_token, rotate_api_token
+
+    action = getattr(args, "mobile_action", None) or "pair"
+    port = int(getattr(args, "port", None) or config.get("server.port", 8130))
+    ips = local_lan_ips()
+
+    if action == "status":
+        payload = {
+            "platform": PLATFORM_NAME,
+            "version": APP_VERSION,
+            "port": port,
+            "companion_port": 8135,
+            "ips": ips,
+            "urls": [f"http://{ip}:{port}" for ip in ips],
+            "token_configured": bool(config.secret("LIFEOS_API_TOKEN")),
+            "supported_clients": ["iOS", "Android", "macOS", "Windows", "Linux", "PWA"],
+        }
+        if args.json:
+            print(json.dumps(payload, indent=2, ensure_ascii=False))
+            return 0
+        print()
+        print(f"  {BOLD}LifeOS Multi-Platform & Mobile{RESET}")
+        print(f"  Host OS   : {PLATFORM_NAME}")
+        print(f"  Port      : {port} (dashboard/API) | 8135 (Bluey companion)")
+        print(f"  LAN IP    : {', '.join(ips)}")
+        print(f"  API Token : {'tersimpan' if payload['token_configured'] else 'belum dibuat (jalankan: lifeos mobile pair)'}")
+        print(f"  {DIM}Jalankan server LAN: lifeos serve --lan{RESET}")
+        print()
+        return 0
+
+    token = rotate_api_token() if action == "rotate" else get_or_create_api_token()
+    primary_ip = ips[0]
+    pair_urls = [f"http://{ip}:{port}/?token={token}" for ip in ips]
+    payload = {
+        "action": action,
+        "platform": PLATFORM_NAME,
+        "version": APP_VERSION,
+        "host": primary_ip,
+        "port": port,
+        "companion_port": 8135,
+        "base_url": f"http://{primary_ip}:{port}",
+        "pair_urls": pair_urls,
+        "token": token,
+    }
+    if args.json:
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+        return 0
+
+    print()
+    print(f"  {BOLD}LifeOS Pairing (iOS · Android · macOS · Windows · Linux){RESET}")
+    if action == "rotate":
+        print(f"  {GREEN}Token LAN baru berhasil dibuat.{RESET}")
+    print(f"  Server URL : {CYAN}http://{primary_ip}:{port}{RESET}")
+    print(f"  API Token  : {CYAN}{token}{RESET}")
+    print()
+    print("  1. Jalankan daemon mode LAN di komputer ini:")
+    print(f"     {DIM}lifeos serve --lan{RESET}")
+    print("  2. Di iPhone/iPad (Safari) atau Android (Chrome), buka link pairing:")
+    for u in pair_urls:
+        print(f"     {CYAN}{u}{RESET}")
+    print("     Lalu pilih Add to Home Screen / Install App untuk mode PWA.")
+    print("  3. Di aplikasi native LifeOS (Flutter iOS/Android/macOS/Windows/Linux):")
+    print(f"     Isi Server URL = http://{primary_ip}:{port} dan tempel API Token di atas.")
+    print()
     return 0
 
 
@@ -1660,6 +1740,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("serve", aliases=["start"], help="jalankan daemon + dashboard")
     p.add_argument("--host")
     p.add_argument("--port", type=int)
+    p.add_argument("--lan", action="store_true",
+                   help="buka akses LAN ber-token untuk iOS, Android, dan perangkat lain")
     p.add_argument("--open", action="store_true", help="buka browser otomatis")
     p.add_argument("--no-scan", action="store_true", help="jangan pindai saat start")
     p.add_argument("--force", action="store_true",
@@ -1686,6 +1768,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--overlay", action="store_true", help="paksa aktifkan overlay desktop (macOS/Linux)")
     p.add_argument("--no-overlay", action="store_true", help="matikan overlay desktop")
     p.set_defaults(func=cmd_companion)
+
+    p = sub.add_parser(
+        "mobile",
+        help="pairing LAN & status klien multi-platform (iOS/Android/desktop)",
+        epilog="contoh:  lifeos mobile pair  |  lifeos mobile status  |  lifeos mobile rotate",
+    )
+    p.add_argument("mobile_action", nargs="?", default="pair",
+                   choices=["pair", "status", "rotate"],
+                   help="pair=tampilkan URL & token, status=cek status, rotate=ganti token")
+    p.add_argument("--port", type=int, help="port dashboard (default: 8130)")
+    p.set_defaults(func=cmd_mobile)
 
     p = sub.add_parser("setup", help="wizard kesan pertama (vault, Telegram, tutorial)")
     p.add_argument("--terminal", action="store_true", help="paksa mode teks (tanpa Tk)")

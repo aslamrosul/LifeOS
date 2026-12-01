@@ -13,8 +13,30 @@
 'use strict';
 
 // ---------------------------------------------------------------- api layer
+const TOKEN_STORAGE_KEY = 'lifeos_api_token';
+
+function capturePairingTokenFromUrl() {
+  try {
+    const params = new URLSearchParams(location.search);
+    const tok = (params.get('token') || '').trim();
+    if (tok) {
+      localStorage.setItem(TOKEN_STORAGE_KEY, tok);
+      params.delete('token');
+      const next = location.pathname + (params.toString() ? `?${params}` : '') + location.hash;
+      history.replaceState(null, '', next);
+    }
+  } catch { /* ignore storage/history errors */ }
+}
+
+function getApiToken() {
+  try { return (localStorage.getItem(TOKEN_STORAGE_KEY) || '').trim(); } catch { return ''; }
+}
+
 async function api(path, options = {}) {
-  const opts = { headers: { 'Content-Type': 'application/json' }, ...options };
+  const token = getApiToken();
+  const baseHeaders = { 'Content-Type': 'application/json' };
+  if (token) baseHeaders.Authorization = `Bearer ${token}`;
+  const opts = { ...options, headers: { ...baseHeaders, ...(options.headers || {}) } };
   if (opts.body && typeof opts.body !== 'string') opts.body = JSON.stringify(opts.body);
   let res;
   try {
@@ -25,6 +47,13 @@ async function api(path, options = {}) {
   const text = await res.text();
   let data;
   try { data = text ? JSON.parse(text) : {}; } catch { data = { error: text.slice(0, 200) }; }
+  if (res.status === 401 && data.auth_required) {
+    const entered = window.prompt('Masukkan token pairing LAN (dari perintah: lifeos mobile pair):');
+    if (entered && entered.trim()) {
+      try { localStorage.setItem(TOKEN_STORAGE_KEY, entered.trim()); } catch {}
+      return api(path, options);
+    }
+  }
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
   return data;
 }
@@ -958,6 +987,10 @@ function tickClock() {
 }
 
 function boot() {
+  capturePairingTokenFromUrl();
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
   wire();
   tickClock();
   setInterval(tickClock, 1000);

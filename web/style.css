@@ -395,11 +395,31 @@ textarea.input { resize: vertical; min-height: 74px; font-family: inherit; }
 }
 
 @media (max-width: 900px) {
-  .app { grid-template-columns: 1fr; grid-template-areas: "brand" "top" "nav" "main"; }
-  .nav { border-right: 0; border-bottom: 1px solid var(--line); display: flex; overflow-x: auto; }
-  .nav button { width: auto; white-space: nowrap; }
+  .app {
+    grid-template-columns: 1fr;
+    grid-template-areas: "brand" "top" "nav" "main";
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .nav {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    overflow-x: auto;
+    gap: 4px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .nav button { width: auto; white-space: nowrap; min-height: 44px; padding: 10px 14px; }
   .nav .count { display: none; }
   .brand { border-right: 0; }
+  .btn { min-height: 40px; }
+  .main { padding: 14px; }
+}
+
+@media (max-width: 600px) {
+  .grid.cols-2, .grid.cols-3, .grid.cols-4 { grid-template-columns: 1fr; }
+  .topbar { flex-wrap: wrap; gap: 8px; padding: 10px 14px; }
+  #toasts { left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); max-width: none; }
 }
 
 /* Zona tempel/seret gambar (panel Catat) */
