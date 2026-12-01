@@ -434,6 +434,13 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
             self.canvas.yview_scroll(-1 * (event.delta // 120), "units")
 
     # ---------------- skin: komik (jendela biasa) --------------------- #
+    def _set_frameless(self, enabled: bool) -> None:
+        """Setel wm overrideredirect langsung (hindari bug _getboolean Tcl/Tk 9 di macOS)."""
+        try:
+            self.tk.call("wm", "overrideredirect", self._w, bool(enabled))
+        except Exception:
+            pass
+
     def _set_transparent(self, enabled: bool) -> None:
         """Atur transparansi jendela lintas OS (Windows / macOS / Linux)."""
         try:
@@ -445,7 +452,7 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
             pass
 
     def _build_komik(self) -> None:
-        self.overrideredirect(False)
+        self._set_frameless(False)
         self._set_transparent(False)
         self.configure(bg=BG)
         self.resizable(True, True)
@@ -505,7 +512,7 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
         self.font_k.configure(size=max(7, int(10 * self._k_scale)))
         w, h = int(K_W0 * S), int(K_H0 * S)
         self._k_w, self._k_h = w, h
-        self.overrideredirect(True)
+        self._set_frameless(True)
         self._set_transparent(True)
         self.configure(bg=KEY)
         self.resizable(False, False)
@@ -954,7 +961,7 @@ class Assistant(CharSelectMixin, HotkeyMixin, TrayMixin,
         aw, ah = int(A_W0 * S), int(A_H0 * S)
         geo = f"{aw}x{ah}+{max(0, sw - aw - int(60 * S))}" \
               f"+{max(0, sh - ah - int(70 * S))}"
-        self.overrideredirect(False)
+        self._set_frameless(False)
         self._set_transparent(False)
         self.configure(bg=AP_CHAT)
         self.resizable(True, True)

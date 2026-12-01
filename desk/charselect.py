@@ -108,7 +108,7 @@ class CharSelectMixin:
         h = max(220, round(self.CS_H * self._cs_s))
 
         win = tk.Toplevel(self)
-        win.overrideredirect(True)
+        win.tk.call("wm", "overrideredirect", win._w, True)
         try:
             win.attributes("-transparentcolor", KEY)
         except Exception:

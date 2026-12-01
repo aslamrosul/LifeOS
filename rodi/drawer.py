@@ -177,7 +177,7 @@ class Tip:
             return
         import tkinter as tk
         win = tk.Toplevel(self.root)
-        win.overrideredirect(True)
+        win.tk.call("wm", "overrideredirect", win._w, True)
         win.attributes("-topmost", True)
         tk.Label(win, text=text, bg="#ffffe1", fg="#111111",
                  font=("Segoe UI", 8), wraplength=260, justify="left",

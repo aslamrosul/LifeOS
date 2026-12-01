@@ -98,7 +98,7 @@ class DesktopOverlayApp:
         self.root = tk.Tk()
         self.root.title("Bluey Desktop Overlay")
 
-        self.root.overrideredirect(True)
+        self.root.tk.call("wm", "overrideredirect", self.root._w, True)
         self.root.attributes("-topmost", True)
 
         trans_color = "#010203"
