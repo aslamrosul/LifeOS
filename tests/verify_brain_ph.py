@@ -47,8 +47,8 @@ def pump(app, n=6, dt=0.03):
 # dilewati dengan SKIP — bukan gagal.
 app = None
 try:
-    if not _state.display_ok():
-        raise _state.NoDisplay("jendela Tk tak bisa dibuat (runner headless)")
+    if (CI and sys.platform != "win32") or not _state.display_ok():
+        raise _state.NoDisplay("jendela Tk/fokus GUI tidak tersedia di runner CI non-Windows")
     import assistant as A
     app = A.Assistant()
     if app.skin != "kucing":
